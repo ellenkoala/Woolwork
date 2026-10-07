@@ -1,10 +1,8 @@
 import { useState, useRef } from "react";
-import { newId, today, fiberDisplay, compressImage } from "../utils.js";
+import { newId, today, fiberDisplay, compressImage, loadJSON } from "../utils.js";
 
 export function useSpinning(modalData, closeModal) {
-  const [spinProjects,      setSpinProjects]      = useState(()=>{
-    try{const s=localStorage.getItem("ww_spin_projects");return s?JSON.parse(s).map(sp=>({photos:[],log:[],...sp})):[];}catch{return [];}
-  });
+  const [spinProjects,      setSpinProjects]      = useState(()=>loadJSON("ww_spin_projects",[]).map(sp=>({photos:[],log:[],...sp})));
   const [activeSpinId,      setActiveSpinId]      = useState(()=>{
     try{return localStorage.getItem("ww_active_spin_id")||null;}catch{return null;}
   });
@@ -44,6 +42,11 @@ export function useSpinning(modalData, closeModal) {
     closeModal();setEditingSpinProject(null);
   };
 
+  const deleteSpinProject=sp=>{
+    if(!window.confirm(`Delete "${sp.name}"? This can't be undone.`))return;
+    setSpinProjects(prev=>prev.filter(x=>x.id!==sp.id));
+  };
+
   const addSpinLogEntry=()=>{
     if(!activeSpinId)return;
     const entry={id:newId(),date:spinLogDate,hours:spinLogHours,gSpun:spinLogGSpun,note:spinLogNote};
@@ -72,6 +75,6 @@ export function useSpinning(modalData, closeModal) {
     spinLogNote, setSpinLogNote,
     spinPhotoInputRef,
     activeSpinProject, filteredSpinProjects,
-    updateSpinProject, saveSpinProject, addSpinLogEntry, addSpinPhoto,
+    updateSpinProject, saveSpinProject, deleteSpinProject, addSpinLogEntry, addSpinPhoto,
   };
 }

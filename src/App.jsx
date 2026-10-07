@@ -1,8 +1,8 @@
 import { useState, useRef, useEffect, useCallback } from "react";
-import { supabase } from "./supabase.js";
+import { supabase, cloudEnabled } from "./supabase.js";
 import {
   createGrid, newId, today, contrastText, hexToRgba,
-  makeSection, compressImage,
+  makeSection, compressImage, loadJSON, escapeHtml,
   extractSelection, rotateCW, flipH, flipV,
   migrateProject,
 } from "./utils.js";
@@ -10,7 +10,7 @@ import {
   DEFAULT_THEME, THEME_FIELDS, BUILTIN_STITCHES, GROUPS, GROUP_LABELS,
   STITCH_SHADES, STITCH_TEXT, PROJECT_STATUSES, BUILTIN_PROJECT_TYPES,
   SPIN_STATUSES, FIBER_TYPES, SPIN_TOOLS,
-  REPEAT_COLORS, INIT_PROJECTS, SYSTEM_PROMPT, SAVE_VERSION,
+  REPEAT_COLORS, INIT_PROJECTS, SAVE_VERSION,
 } from "./constants.js";
 import { buildKnittingHTML, buildSpinningHTML } from "./exportBuilders.js";
 import { Modal } from "./components/Modal.jsx";
@@ -18,17 +18,19 @@ import { AuthScreen } from "./components/AuthScreen.jsx";
 import { ResetPasswordScreen } from "./components/ResetPasswordScreen.jsx";
 import { useLibrary } from "./hooks/useLibrary.js";
 import { useSpinning } from "./hooks/useSpinning.js";
+import { usePatternImport } from "./hooks/usePatternImport.js";
 import { SpinningView } from "./components/SpinningView.jsx";
 import { LibraryView } from "./components/LibraryView.jsx";
 
 
 export default function KnittingApp() {
   const [session, setSession] = useState(null);
-  const [authLoading, setAuthLoading] = useState(true);
+  const [authLoading, setAuthLoading] = useState(cloudEnabled);
   const [dbLoading, setDbLoading] = useState(false);
   const [resetMode, setResetMode] = useState(false);
   const [guestMode, setGuestMode] = useState(false);
   useEffect(()=>{
+    if(!cloudEnabled) return;
     supabase.auth.getSession().then(({data:{session}})=>{ setSession(session); setAuthLoading(false); });
     const {data:{subscription}} = supabase.auth.onAuthStateChange((event,session)=>{
       setSession(session);
@@ -37,25 +39,19 @@ export default function KnittingApp() {
     return ()=>subscription.unsubscribe();
   },[]);
 
-  const [theme, setTheme] = useState(()=>{
-    try{const s=localStorage.getItem("ww_theme");return s?JSON.parse(s):DEFAULT_THEME;}catch{return DEFAULT_THEME;}
-  });
+  const [theme, setTheme] = useState(()=>loadJSON("ww_theme",DEFAULT_THEME));
   const C = theme;
 
-  const [customStitches, setCustomStitches] = useState(()=>{
-    try{const s=localStorage.getItem("ww_custom_stitches");return s?JSON.parse(s):[];}catch{return [];}
-  });
-  const [stitchOverrides, setStitchOverrides] = useState(()=>{
-    try{const s=localStorage.getItem("ww_stitch_overrides");return s?JSON.parse(s):{};}catch{return {};}
-  });
+  const [customStitches, setCustomStitches] = useState(()=>loadJSON("ww_custom_stitches",[]));
+  const [stitchOverrides, setStitchOverrides] = useState(()=>loadJSON("ww_stitch_overrides",{}));
   const allStitches = () => [...BUILTIN_STITCHES, ...customStitches];
   const getStitch = id => { const base=allStitches().find(s=>s.id===id)||BUILTIN_STITCHES[0]; const ov=stitchOverrides[id]; return ov?{...base,...ov}:base; };
 
-  const [customProjectTypes,    setCustomProjectTypes]    = useState(()=>{ try{const s=localStorage.getItem("ww_custom_project_types");   return s?JSON.parse(s):[];}catch{return [];} });
-  const [customProjectStatuses, setCustomProjectStatuses] = useState(()=>{ try{const s=localStorage.getItem("ww_custom_project_statuses");return s?JSON.parse(s):[];}catch{return [];} });
-  const [customSpinStatuses,    setCustomSpinStatuses]    = useState(()=>{ try{const s=localStorage.getItem("ww_custom_spin_statuses");   return s?JSON.parse(s):[];}catch{return [];} });
-  const [customFiberTypes,      setCustomFiberTypes]      = useState(()=>{ try{const s=localStorage.getItem("ww_custom_fiber_types");     return s?JSON.parse(s):[];}catch{return [];} });
-  const [customSpinTools,       setCustomSpinTools]       = useState(()=>{ try{const s=localStorage.getItem("ww_custom_spin_tools");      return s?JSON.parse(s):[];}catch{return [];} });
+  const [customProjectTypes,    setCustomProjectTypes]    = useState(()=>loadJSON("ww_custom_project_types",   []));
+  const [customProjectStatuses, setCustomProjectStatuses] = useState(()=>loadJSON("ww_custom_project_statuses",[]));
+  const [customSpinStatuses,    setCustomSpinStatuses]    = useState(()=>loadJSON("ww_custom_spin_statuses",   []));
+  const [customFiberTypes,      setCustomFiberTypes]      = useState(()=>loadJSON("ww_custom_fiber_types",     []));
+  const [customSpinTools,       setCustomSpinTools]       = useState(()=>loadJSON("ww_custom_spin_tools",      []));
 
   const allProjectTypes    = [...BUILTIN_PROJECT_TYPES, ...customProjectTypes];
   const allProjectStatuses = [...PROJECT_STATUSES,      ...customProjectStatuses];
@@ -65,8 +61,8 @@ export default function KnittingApp() {
 
   // ── Projects ──────────────────────────────────────────────────────────
   const [projects, setProjects] = useState(()=>{
-    try{const s=localStorage.getItem("ww_projects");return s?JSON.parse(s).map(migrateProject):INIT_PROJECTS.map(p=>migrateProject({...p,activeSectionId:p.sections[0].id}));}
-    catch{return INIT_PROJECTS.map(p=>migrateProject({...p,activeSectionId:p.sections[0].id}));}
+    const saved=loadJSON("ww_projects",null);
+    return saved?saved.map(migrateProject):INIT_PROJECTS.map(p=>migrateProject({...p,activeSectionId:p.sections[0].id}));
   });
   const [activeProjectId, setActiveProjectId] = useState(()=>{
     try{return localStorage.getItem("ww_active_project_id")||"p1";}catch{return "p1";}
@@ -193,13 +189,6 @@ export default function KnittingApp() {
     fibreLibrary,  setFibreLibrary,  saveFibre,  deleteFibre,  exportFibre,  importFibre,
   } = useLibrary(modalData, closeModal);
 
-  // Import
-  const [importText,    setImportText]    = useState("");
-  const [importImage,   setImportImage]   = useState(null);
-  const [importing,     setImporting]     = useState(false);
-  const [importError,   setImportError]   = useState("");
-  const [importSuccess, setImportSuccess] = useState("");
-
   // Projects UI
   const [projectSearch,       setProjectSearch]       = useState("");
   const [projectFilterStatus, setProjectFilterStatus] = useState("All");
@@ -224,7 +213,7 @@ export default function KnittingApp() {
     spinLogDate, setSpinLogDate, spinLogHours, setSpinLogHours,
     spinLogGSpun, setSpinLogGSpun, spinLogNote, setSpinLogNote,
     spinPhotoInputRef, activeSpinProject, filteredSpinProjects,
-    updateSpinProject, saveSpinProject, addSpinLogEntry, addSpinPhoto,
+    updateSpinProject, saveSpinProject, deleteSpinProject, addSpinLogEntry, addSpinPhoto,
   } = spinning;
 
   const [exportCreator,          setExportCreator]          = useState("");
@@ -238,53 +227,102 @@ export default function KnittingApp() {
   // ── Save state ────────────────────────────────────────────────────────
   const [lastSaved,  setLastSaved]  = useState(null);
   const [saveToast,  setSaveToast]  = useState(false);
+  const [syncError,  setSyncError]  = useState(""); // non-empty when the last cloud sync failed
+  const [cloudReady, setCloudReady] = useState(false); // true once this session's cloud data has loaded
   const saveTimerRef  = useRef(null);
   const toastTimerRef = useRef(null);
+  // What the cloud currently holds, as the exact objects last uploaded/loaded:
+  // {uid, knit:Map(id→project), spin:Map(id→project), lib:{needles,equip,yarn,fibre}}.
+  // State updates are immutable, so an unchanged project keeps the same object —
+  // comparing references tells us what needs uploading, and ids missing from
+  // state tell us what was deleted.
+  const syncedRef = useRef(null);
   const latestForSave = useRef({});
-  latestForSave.current = {projects,activeProjectId,spinProjects,activeSpinId,appMode,needleLibrary,equipLibrary,yarnLibrary,fibreLibrary,theme,customStitches,stitchOverrides,customProjectTypes,customProjectStatuses,customSpinStatuses,customFiberTypes,customSpinTools,session};
+  latestForSave.current = {projects,activeProjectId,spinProjects,activeSpinId,appMode,needleLibrary,equipLibrary,yarnLibrary,fibreLibrary,theme,customStitches,stitchOverrides,customProjectTypes,customProjectStatuses,customSpinStatuses,customFiberTypes,customSpinTools,session,cloudReady};
 
-  // ── Load from Supabase on login; migrate localStorage if DB is empty ──
+  // ── Load from Supabase on login ──────────────────────────────────────
+  // Keyed on the user id, not the session object, so hourly token refreshes
+  // don't reload (and overwrite) data mid-edit.
+  const uid = session?.user?.id;
   useEffect(()=>{
-    if(!session) return;
-    const uid = session.user.id;
+    syncedRef.current=null;
+    setCloudReady(false);
+    setSyncError("");
+    if(!uid) return;
     setDbLoading(true);
     (async()=>{
-      const [{data:kRows},{data:sRows},{data:libRow}] = await Promise.all([
-        supabase.from("knitting_projects").select("id,data").eq("user_id",uid),
-        supabase.from("spinning_projects").select("id,data").eq("user_id",uid),
-        supabase.from("user_library").select("needles,equip,yarn,fibre").eq("user_id",uid).maybeSingle(),
-      ]);
-      if(kRows && kRows.length>0){
-        setProjects(kRows.map(r=>migrateProject(r.data)));
-      } else {
-        const local=latestForSave.current.projects;
-        if(local.length>0){
-          const now=new Date().toISOString();
-          await Promise.all(local.map(p=>supabase.from("knitting_projects").upsert({id:p.id,user_id:uid,data:p,updated_at:now})));
+      try{
+        const [k,sp,lib] = await Promise.all([
+          supabase.from("knitting_projects").select("id,data").eq("user_id",uid),
+          supabase.from("spinning_projects").select("id,data").eq("user_id",uid),
+          supabase.from("user_library").select("needles,equip,yarn,fibre").eq("user_id",uid).maybeSingle(),
+        ]);
+        const err=k.error||sp.error||lib.error;
+        // Never sync after a failed load — an empty result would look like
+        // "everything was deleted" and local data would overwrite the cloud.
+        if(err) throw err;
+        const synced={uid,knit:new Map(),spin:new Map(),lib:{}};
+        // If the cloud is empty, local data stays in state and the first sync uploads it.
+        if(k.data.length>0){
+          const loaded=k.data.map(r=>migrateProject(r.data));
+          setProjects(loaded);
+          loaded.forEach(p=>synced.knit.set(p.id,p));
         }
-      }
-      if(sRows && sRows.length>0){
-        setSpinProjects(sRows.map(r=>({photos:[],log:[],...r.data})));
-      } else {
-        const local=latestForSave.current.spinProjects;
-        if(local.length>0){
-          const now=new Date().toISOString();
-          await Promise.all(local.map(p=>supabase.from("spinning_projects").upsert({id:p.id,user_id:uid,data:p,updated_at:now})));
+        if(sp.data.length>0){
+          const loaded=sp.data.map(r=>({photos:[],log:[],...r.data}));
+          setSpinProjects(loaded);
+          loaded.forEach(p=>synced.spin.set(p.id,p));
         }
+        const row=lib.data;
+        if(row){
+          if(row.needles) setNeedleLibrary(row.needles);
+          if(row.equip)   setEquipLibrary(row.equip);
+          if(row.yarn)    setYarnLibrary(row.yarn);
+          if(row.fibre)   setFibreLibrary(row.fibre);
+          synced.lib={needles:row.needles,equip:row.equip,yarn:row.yarn,fibre:row.fibre};
+        }
+        syncedRef.current=synced;
+        setCloudReady(true); // same render as the loaded data, so the first sync sees it
+      }catch(e){
+        setSyncError(`Couldn't load your cloud data (${e.message||"unknown error"}). Changes are saved on this device only — reload to try again.`);
+      }finally{
+        setDbLoading(false);
       }
-      if(libRow){
-        if(libRow.needles) setNeedleLibrary(libRow.needles);
-        if(libRow.equip)   setEquipLibrary(libRow.equip);
-        if(libRow.yarn)    setYarnLibrary(libRow.yarn);
-        if(libRow.fibre)   setFibreLibrary(libRow.fibre);
-      } else {
-        const s=latestForSave.current;
-        const now=new Date().toISOString();
-        supabase.from("user_library").upsert({user_id:uid,needles:s.needleLibrary,equip:s.equipLibrary,yarn:s.yarnLibrary,fibre:s.fibreLibrary,updated_at:now}).then();
-      }
-      setDbLoading(false);
     })();
-  },[session, setNeedleLibrary, setEquipLibrary, setYarnLibrary, setFibreLibrary, setSpinProjects]);
+  },[uid, setNeedleLibrary, setEquipLibrary, setYarnLibrary, setFibreLibrary, setSpinProjects]);
+
+  // Uploads changed projects, deletes removed ones, and updates the library row.
+  const syncToCloud = s => {
+    const synced=syncedRef.current;
+    if(!s.session||!s.cloudReady||!synced||synced.uid!==s.session.user.id) return;
+    const uid=synced.uid;
+    const now=new Date().toISOString();
+    const ops=[];
+    const check=({error})=>{ if(error) throw error; };
+    const syncTable=(table,list,map)=>{
+      const ids=new Set(list.map(p=>p.id));
+      list.forEach(p=>{
+        if(map.get(p.id)===p) return;
+        ops.push(supabase.from(table).upsert({id:p.id,user_id:uid,data:p,updated_at:now}).then(check).then(()=>map.set(p.id,p)));
+      });
+      [...map.keys()].filter(id=>!ids.has(id)).forEach(id=>{
+        ops.push(supabase.from(table).delete().eq("id",id).eq("user_id",uid).then(check).then(()=>map.delete(id)));
+      });
+    };
+    syncTable("knitting_projects",s.projects,synced.knit);
+    syncTable("spinning_projects",s.spinProjects,synced.spin);
+    const lib={needles:s.needleLibrary,equip:s.equipLibrary,yarn:s.yarnLibrary,fibre:s.fibreLibrary};
+    if(Object.keys(lib).some(key=>lib[key]!==synced.lib[key])){
+      ops.push(supabase.from("user_library").upsert({user_id:uid,...lib,updated_at:now}).then(check).then(()=>{synced.lib=lib;}));
+    }
+    if(!ops.length) return;
+    // Failed items stay "unsynced", so the next save retries them.
+    Promise.allSettled(ops).then(results=>{
+      const failed=results.find(r=>r.status==="rejected");
+      setSyncError(failed?`Cloud sync failed (${failed.reason?.message||"unknown error"}). Your changes are saved on this device and will retry on the next save.`:"");
+    });
+  };
+  const syncToCloudRef = useRef(syncToCloud); syncToCloudRef.current = syncToCloud;
 
   const doSave = useCallback((showToast=false)=>{
     const s=latestForSave.current;
@@ -313,36 +351,19 @@ export default function KnittingApp() {
         if(toastTimerRef.current) clearTimeout(toastTimerRef.current);
         toastTimerRef.current=setTimeout(()=>setSaveToast(false),2200);
       }
-      // Supabase cloud sync (fire-and-forget)
-      if(s.session){
-        const uid = s.session.user.id;
-        const now = new Date().toISOString();
-        s.projects.forEach(p=>{
-          supabase.from("knitting_projects").upsert({id:p.id,user_id:uid,data:p,updated_at:now}).then();
-        });
-        s.spinProjects.forEach(p=>{
-          supabase.from("spinning_projects").upsert({id:p.id,user_id:uid,data:p,updated_at:now}).then();
-        });
-        supabase.from("user_library").upsert({
-          user_id:uid,
-          needles:s.needleLibrary,
-          equip:s.equipLibrary,
-          yarn:s.yarnLibrary,
-          fibre:s.fibreLibrary,
-          updated_at:now
-        }).then();
-      }
     }catch(e){
       if(e.name==="QuotaExceededError") alert("Storage full — photos may not be saved. Try removing some photos or export a backup.");
     }
-  },[]); // stable — reads from ref
+    // Cloud sync runs even if localStorage is full
+    syncToCloudRef.current(s);
+  },[]); // stable — reads from refs
 
   // Debounced auto-save (500 ms after last change)
   useEffect(()=>{
     if(saveTimerRef.current) clearTimeout(saveTimerRef.current);
     saveTimerRef.current=setTimeout(()=>doSave(false),500);
     return()=>clearTimeout(saveTimerRef.current);
-  },[projects,activeProjectId,spinProjects,activeSpinId,appMode,needleLibrary,equipLibrary,yarnLibrary,fibreLibrary,theme,customStitches,stitchOverrides,customProjectTypes,customProjectStatuses,customSpinStatuses,customFiberTypes,customSpinTools,doSave]);
+  },[projects,activeProjectId,spinProjects,activeSpinId,appMode,needleLibrary,equipLibrary,yarnLibrary,fibreLibrary,theme,customStitches,stitchOverrides,customProjectTypes,customProjectStatuses,customSpinStatuses,customFiberTypes,customSpinTools,cloudReady,doSave]);
 
   // Ctrl+S manual save
   useEffect(()=>{
@@ -621,36 +642,11 @@ export default function KnittingApp() {
   };
 
   // ── AI Import ─────────────────────────────────────────────────────────
-  const handleImport = async()=>{
-    if(!importText.trim()&&!importImage)return;
-    setImporting(true);setImportError("");
-    try{
-      const msgContent=importImage?[{type:"image",source:{type:"base64",media_type:importImage.type,data:importImage.data}},{type:"text",text:importText.trim()||"Convert this knitting pattern."}]:importText;
-      const res=await fetch("/api/claude",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({model:"claude-sonnet-4-5-20251101",max_tokens:1000,system:SYSTEM_PROMPT,messages:[{role:"user",content:msgContent}]})});
-      const data=await res.json();
-      const raw=data.content?.find(b=>b.type==="text")?.text||"";
-      let parsed;
-      try{parsed=JSON.parse(raw.replace(/```json|```/g,"").trim());}catch{throw new Error("AI returned unexpected format.");}
-      if(!parsed.rows?.length)throw new Error("No rows found.");
-      const numR=Math.min(parsed.rows.length,gridRows),numC=Math.min(parsed.rows[0]?.length||0,gridCols);
-      const ng=createGrid(gridRows,gridCols);
-      for(let ri=0;ri<numR;ri++){const gi=gridRows-numR+ri;for(let ci=0;ci<numC;ci++){const id=parsed.rows[ri][ci];if(allStitches().find(s=>s.id===id))ng[gi][ci]={stitch:id,yarn:null};}}
-      pushUndo(grid);
-      updateActiveSection({grid:ng,completedRows:[],currentRow:gridRows-1,mistakeMarkers:{},stitchMarkers:[]});
-      setImportSuccess(parsed.notes||"Pattern imported.");
-      setImportText("");setImportImage(null);closeModal();
-    }catch(err){setImportError(err.message||"Something went wrong.");}
-    finally{setImporting(false);}
-  };
-  // ── Image compression helper ──────────────────────────────────────────
-  // Resizes to max 1400px on longest side and compresses to JPEG ~75%
-  // Keeps file size well under localStorage limits (~150-250KB output)
-  const handleImageFile=e=>{
-    const file=e.target.files?.[0];if(!file)return;
-    compressImage(file,1400,0.82)
-      .then(dataUrl=>setImportImage({data:dataUrl.split(",")[1],type:"image/jpeg"}))
-      .catch(err=>alert(`Image error: ${err.message}`));
-  };
+  const {
+    importText, setImportText, importImage, setImportImage,
+    importing, importError, setImportError, importSuccess, setImportSuccess,
+    handleImport, handleImageFile,
+  } = usePatternImport({ grid, gridRows, gridCols, allStitches, pushUndo, updateActiveSection, closeModal });
 
   // ── Section management ────────────────────────────────────────────────
   const addSection = (name) => {
@@ -660,6 +656,8 @@ export default function KnittingApp() {
   const deleteSection = (sid) => {
     const secs=(activeProject.sections||[]).filter(s=>s.id!==sid);
     if(secs.length===0)return;
+    const name=(activeProject.sections||[]).find(s=>s.id===sid)?.name||"this section";
+    if(!window.confirm(`Delete "${name}" and its chart? This can't be undone.`))return;
     const nextId=secs[0].id;
     updateProject(activeProjectId,{sections:secs,activeSectionId:nextId});
   };
@@ -673,6 +671,11 @@ export default function KnittingApp() {
   const switchSection = sid => updateProject(activeProjectId,{activeSectionId:sid});
 
   // ── Project helpers ───────────────────────────────────────────────────
+  const deleteProject = p => {
+    if(projects.length<=1){alert("You need at least one project — create another before deleting this one.");return;}
+    if(!window.confirm(`Delete "${p.name}"? This can't be undone.`))return;
+    setProjects(prev=>prev.filter(x=>x.id!==p.id));
+  };
   const addLogEntry = ()=>{
     if(!logDate)return;
     const entry={id:newId(),date:logDate,hours:logHours||null,rowsFrom:logRowsFrom||null,rowsTo:logRowsTo||null,note:logNote};
@@ -725,7 +728,7 @@ export default function KnittingApp() {
   };
 
   const getAttributionLine=()=>{
-    const me=exportCreator.trim();const orig=exportOriginalDesigner.trim();
+    const me=escapeHtml(exportCreator.trim());const orig=escapeHtml(exportOriginalDesigner.trim());
     if(exportAttribution==="original") return me?`&#169; ${me} &#8212; All rights reserved. Do not reproduce without permission.`:"";
     if(exportAttribution==="modified") return [orig?`Based on a pattern by ${orig}.`:"",me?`Modified version &#169; ${me}.`:""].filter(Boolean).join(" ");
     if(exportAttribution==="other") return orig?`Pattern by ${orig}. Reproduced for personal use only. No copyright claimed.`:"";
@@ -786,7 +789,7 @@ export default function KnittingApp() {
       {dbLoading?"Syncing your projects…":"Loading…"}
     </div>
   );
-  if (!session && !guestMode) return <AuthScreen onGuest={()=>setGuestMode(true)} />;
+  if (cloudEnabled && !session && !guestMode) return <AuthScreen onGuest={()=>setGuestMode(true)} />;
   if (resetMode) return <ResetPasswordScreen onDone={()=>setResetMode(false)} />;
 
   return (
@@ -1566,10 +1569,10 @@ export default function KnittingApp() {
           ))}
           <button onClick={()=>openModal("theme")} style={{...btnSecondary,marginLeft:8,fontSize:11,background:"transparent",border:"1px solid rgba(255,255,255,0.3)",color:"rgba(255,255,255,0.7)"}}>🎨 Theme</button>
           <button onClick={()=>openModal("manageLists")} style={{...btnSecondary,fontSize:11,background:"transparent",border:"1px solid rgba(255,255,255,0.3)",color:"rgba(255,255,255,0.7)"}}>📋 Lists</button>
-          {session
+          {cloudEnabled&&(session
             ?<button onClick={()=>supabase.auth.signOut()} style={{...btnSecondary,fontSize:11,background:"transparent",border:"1px solid rgba(255,255,255,0.3)",color:"rgba(255,255,255,0.7)"}}>↩ Sign out</button>
             :<button onClick={()=>setGuestMode(false)} style={{...btnSecondary,fontSize:11,background:"transparent",border:"1px solid rgba(255,255,255,0.3)",color:"rgba(255,255,255,0.7)"}}>↩ Sign in</button>
-          }
+          )}
         </div>
       </div>
 
@@ -1589,6 +1592,12 @@ export default function KnittingApp() {
       {saveToast&&(
         <div style={{position:"fixed",bottom:24,right:24,zIndex:500,background:C.green,color:contrastText(C.green),padding:"10px 18px",borderRadius:8,fontSize:13,fontWeight:"bold",boxShadow:"0 4px 16px rgba(0,0,0,0.18)",pointerEvents:"none",display:"flex",alignItems:"center",gap:8,animation:"fadeIn 0.15s ease"}}>
           ✓ Saved
+        </div>
+      )}
+
+      {syncError&&(
+        <div style={{background:"#fdecea",borderBottom:"1px solid #f5c0bb",padding:"7px 24px",fontSize:13,color:C.red}}>
+          ⚠ {syncError}
         </div>
       )}
 
@@ -2176,7 +2185,7 @@ export default function KnittingApp() {
                   <div style={{display:"flex",gap:6,flexShrink:0,flexWrap:"wrap",justifyContent:"flex-end"}}>
                     <button onClick={()=>{setActiveProjectId(p.id);setView("pattern");}} style={{...btnPrimary,fontSize:11}}>Open</button>
                     <button onClick={()=>{setEditingProject(p.id);openModal("newProject",{pName:p.name,pDesc:p.description||"",pYarn:p.yarn,pNeedles:p.needles,pStatus:p.status,pType:p.type,pNotes:p.notes});}} style={{...btnSecondary,fontSize:11}}>Edit</button>
-                    <button onClick={()=>setProjects(prev=>prev.filter(x=>x.id!==p.id))} style={{...btnDanger,fontSize:11}}>Delete</button>
+                    <button onClick={()=>deleteProject(p)} style={{...btnDanger,fontSize:11}}>Delete</button>
                   </div>
                 </div>
               ))}
@@ -2277,10 +2286,10 @@ export default function KnittingApp() {
             spinLogGSpun={spinLogGSpun} setSpinLogGSpun={setSpinLogGSpun}
             spinLogNote={spinLogNote} setSpinLogNote={setSpinLogNote}
             spinPhotoInputRef={spinPhotoInputRef}
-            spinProjects={spinProjects} setSpinProjects={setSpinProjects}
+            spinProjects={spinProjects}
             activeSpinId={activeSpinId} setActiveSpinId={setActiveSpinId}
             activeSpinProject={activeSpinProject} filteredSpinProjects={filteredSpinProjects}
-            updateSpinProject={updateSpinProject} saveSpinProject={saveSpinProject}
+            updateSpinProject={updateSpinProject} saveSpinProject={saveSpinProject} deleteSpinProject={deleteSpinProject}
             addSpinLogEntry={addSpinLogEntry} addSpinPhoto={addSpinPhoto}
           />
         )}

@@ -37,6 +37,8 @@
 - [x] Replace localStorage reads/writes with Supabase queries (`select`, `insert`, `update`, `delete`)
 - [x] Migrate any existing localStorage data to the database on first login
 - [ ] Test: create projects on one device, confirm they appear on another
+- [ ] **Cloud sync is currently switched off** (2026-10-07) — set `VITE_CLOUD_SYNC=true` in `.env` to turn login + sync back on. Before doing that, the `id` columns of `knitting_projects` and `spinning_projects` must be changed from `uuid` to `text` (the app's ids aren't UUIDs, so every upload was being rejected and the tables are empty):
+  `alter table knitting_projects alter column id drop default; alter table knitting_projects alter column id type text using id::text;` (same for `spinning_projects`)
 
 ## Phase 6: Photo Storage (optional upgrade)
 - [ ] Create a Supabase Storage bucket for project photos
@@ -61,3 +63,4 @@ Currently only one account (mine) exists — not urgent yet, but must be checked
 - [ ] Finish Phase 4.5 (AI import Edge Function) — the local dev proxy won't work once deployed, and without it strangers could abuse the Anthropic API key
 - [ ] Finish Phase 6 (photo storage) — base64-in-database photos won't scale past one user
 - [ ] Add a short note on the signup screen about how user data is stored/used
+- [ ] Clear (or namespace per user) the `ww_*` localStorage data on sign-out — currently it stays in the browser, and when a different account with an empty database signs in on the same browser, the first sync uploads the previous user's projects into that new account

@@ -14,6 +14,23 @@ export function hexToRgba(hex,a){const r=parseInt(hex.slice(1,3),16),g=parseInt(
 export const MONTH_NAMES=["January","February","March","April","May","June","July","August","September","October","November","December"];
 export function formatFlexDate(d){if(!d)return"";const[y,m,day]=d.split("-");if(!m)return y;if(!day)return`${MONTH_NAMES[parseInt(m)-1]} ${y}`;return`${parseInt(day)} ${MONTH_NAMES[parseInt(m)-1]} ${y}`;}
 export function parsePurchaseDate(d){if(!d)return{y:"",m:"",day:""};const[y="",m="",day=""]= d.split("-");return{y,m,day};};
+// Inverse of parsePurchaseDate: builds "YYYY", "YYYY-MM" or "YYYY-MM-DD" from the
+// three optional form fields. No year means no date at all.
+export function buildPurchaseDate(y,m,d){
+  if(!y)return"";
+  return [y, m&&m.padStart(2,"0"), d&&String(parseInt(d)).padStart(2,"0")].filter(Boolean).join("-");
+}
+
+// ── localStorage ──────────────────────────────────────────────────────────
+// Reads and parses a JSON value, falling back if it's missing or unreadable.
+export function loadJSON(key,fallback){
+  try{const s=localStorage.getItem(key);return s?JSON.parse(s):fallback;}catch{return fallback;}
+}
+
+// ── HTML escaping (for exported files) ────────────────────────────────────
+export function escapeHtml(v){
+  return String(v??"").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;").replace(/'/g,"&#39;");
+}
 
 export function makeSection(name="Section 1",rows=20,cols=30){
   return {id:newId(),name,rows,cols,grid:createGrid(rows,cols),completedRows:[],currentRow:rows-1,currentCol:null,rowNotes:{},rowWidths:{},rowRepeats:{},mistakeMarkers:{},stitchMarkers:[],repeatMarkers:[],patternRepeats:[],rowRangeTrackers:[]};

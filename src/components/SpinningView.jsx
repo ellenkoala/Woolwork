@@ -14,10 +14,10 @@ export function SpinningView({
   spinLogGSpun, setSpinLogGSpun,
   spinLogNote, setSpinLogNote,
   spinPhotoInputRef,
-  spinProjects, setSpinProjects,
+  spinProjects,
   activeSpinId, setActiveSpinId,
   activeSpinProject, filteredSpinProjects,
-  updateSpinProject, saveSpinProject, addSpinLogEntry, addSpinPhoto,
+  updateSpinProject, saveSpinProject, deleteSpinProject, addSpinLogEntry, addSpinPhoto,
 }) {
   const C = theme;
 
@@ -123,7 +123,7 @@ export function SpinningView({
                   <div style={{display:"flex",gap:6,flexShrink:0,flexWrap:"wrap",justifyContent:"flex-end"}}>
                     <button onClick={()=>{setActiveSpinId(sp.id);setSpinView("detail");}} style={{...btnPrimary,fontSize:11}}>Open</button>
                     <button onClick={()=>{setEditingSpinProject(sp.id);const spFibers=sp.fibers?.length?sp.fibers:(sp.fiberType?[{type:sp.fiberType,pct:100}]:[{type:"",pct:100}]);openModal("newSpinProject",{spName:sp.name,spDesc:sp.description||"",spFibers,spFiberWeight:sp.fiberWeight||"",spSource:sp.source,spColorway:sp.colorway,spPurchasePlace:sp.purchasePlace,spTool:sp.tool||"Wheel",spToolDetails:sp.toolDetails,spRatio:sp.ratio,spPlies:sp.plies||2,spTargetYardage:sp.targetYardage||"",spStatus:sp.status});}} style={{...btnSecondary,fontSize:11}}>Edit</button>
-                    <button onClick={()=>setSpinProjects(prev=>prev.filter(x=>x.id!==sp.id))} style={{...btnDanger,fontSize:11}}>Delete</button>
+                    <button onClick={()=>deleteSpinProject(sp)} style={{...btnDanger,fontSize:11}}>Delete</button>
                   </div>
                 </div>
               );

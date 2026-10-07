@@ -130,3 +130,19 @@ describe("buildSpinningHTML", () => {
     expect(withoutNotes).not.toContain("Notes</div>");
   });
 });
+
+describe("HTML escaping in exports", () => {
+  it("escapes user text in knitting exports", () => {
+    const html = buildKnittingHTML(project({ name: "Cable <Hat>", notes: "K2 & P2 <b>" }), section(), STITCHES, "");
+    expect(html).toContain("<title>Cable &lt;Hat&gt;</title>");
+    expect(html).toContain("K2 &amp; P2 &lt;b&gt;");
+    expect(html).not.toContain("<Hat>");
+  });
+
+  it("escapes user text in spinning exports", () => {
+    const html = buildSpinningHTML(spin({ name: "Batt <1>", notes: "a < b", colorway: "Sea & Sky" }), "");
+    expect(html).toContain("Batt &lt;1&gt;");
+    expect(html).toContain("a &lt; b");
+    expect(html).toContain("Sea &amp; Sky");
+  });
+});

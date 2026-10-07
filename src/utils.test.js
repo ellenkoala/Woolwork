@@ -15,6 +15,9 @@ import {
   migrateSection,
   migrateProject,
   fiberDisplay,
+  buildPurchaseDate,
+  loadJSON,
+  escapeHtml,
 } from "./utils.js";
 
 describe("createGrid", () => {
@@ -287,5 +290,53 @@ describe("fiberDisplay", () => {
   it("skips blank entries in a blend rather than leaving stray separators", () => {
     const p = { fibers: [{ type: "Merino", pct: 100 }, { type: "", pct: 100 }] };
     expect(fiberDisplay(p)).toBe("Merino");
+  });
+});
+
+describe("buildPurchaseDate", () => {
+  it("builds full, month-only and year-only dates", () => {
+    expect(buildPurchaseDate("2024", "3", "7")).toBe("2024-03-07");
+    expect(buildPurchaseDate("2024", "11", "")).toBe("2024-11");
+    expect(buildPurchaseDate("2024", "", "")).toBe("2024");
+  });
+
+  it("returns an empty string when there's no year", () => {
+    expect(buildPurchaseDate("", "3", "7")).toBe("");
+  });
+
+  it("round-trips through parsePurchaseDate", () => {
+    const { y, m, day } = parsePurchaseDate("2023-08-15");
+    expect(buildPurchaseDate(y, m, day)).toBe("2023-08-15");
+  });
+});
+
+describe("loadJSON", () => {
+  it("returns the fallback when localStorage isn't available or the key is missing", () => {
+    // The test environment has no localStorage, which exercises the catch path
+    expect(loadJSON("ww_missing", [])).toEqual([]);
+  });
+
+  it("parses stored JSON and falls back on garbage", () => {
+    const store = { good: '{"a":1}', bad: "{not json" };
+    globalThis.localStorage = { getItem: k => store[k] ?? null };
+    try {
+      expect(loadJSON("good", null)).toEqual({ a: 1 });
+      expect(loadJSON("bad", "fallback")).toBe("fallback");
+      expect(loadJSON("absent", 5)).toBe(5);
+    } finally {
+      delete globalThis.localStorage;
+    }
+  });
+});
+
+describe("escapeHtml", () => {
+  it("escapes the characters that can break HTML", () => {
+    expect(escapeHtml(`<b>"Tom" & 'Jerry'</b>`)).toBe("&lt;b&gt;&quot;Tom&quot; &amp; &#39;Jerry&#39;&lt;/b&gt;");
+  });
+
+  it("turns null and undefined into an empty string", () => {
+    expect(escapeHtml(null)).toBe("");
+    expect(escapeHtml(undefined)).toBe("");
+    expect(escapeHtml(12)).toBe("12");
   });
 });
