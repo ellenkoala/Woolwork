@@ -1950,17 +1950,18 @@ export default function KnittingApp() {
                     <div style={{display:"flex",flexDirection:"column"}}>
                       <div style={{display:"flex"}}>
                         {Array.from({length:gridCols},(_,ci)=>{
-                          // 1-indexed to match the stitches themselves: the column between line 0 and line 1 is stitch 1.
-                          // The number is centered on the line to the RIGHT of this column (i.e. line n), not on the column itself.
+                          // Numbers sit on the grid LINES, like a ruler: line 0 is the left edge, and
+                          // line n is the right edge of stitch n (so stitch 1 sits between lines 0 and 1).
                           const n=ci+1,isFirst=ci===0,isTen=n%10===0,isFive=n%5===0&&!isTen,isCurCol=ci===currentCol;
-                          const showNum=isCurCol||isFirst||isTen||isFive;
+                          const showNum=isCurCol||isTen||isFive;
                           return <div key={ci} onClick={()=>setCurrentCol(isCurCol?null:ci)}
                             title={isCurCol?`Col ${n} — click to clear`:`Click to mark col ${n}`}
                             style={{width:cellSize,height:14,flexShrink:0,position:"relative",cursor:"pointer",
                               background:isCurCol?C.accent:"transparent",borderRadius:isCurCol?2:0}}>
                             {showNum&&<span style={{position:"absolute",right:0,top:0,transform:"translateX(50%)",fontSize:8,lineHeight:"14px",
                               color:isCurCol?contrastText(C.accent):(isFirst||isTen)?C.accent:C.muted,
-                              fontWeight:(isCurCol||isFirst||isTen)?"bold":"normal"}}>{n}</span>}
+                              fontWeight:(isCurCol||isTen)?"bold":"normal"}}>{n}</span>}
+                            {isFirst&&<span style={{position:"absolute",left:0,top:0,transform:"translateX(-50%)",fontSize:8,lineHeight:"14px",color:C.accent,fontWeight:"bold"}}>0</span>}
                           </div>;
                         })}
                       </div>
@@ -1969,11 +1970,12 @@ export default function KnittingApp() {
                           const n=ci+1,isFirst=ci===0,isTen=n%10===0,isFive=n%5===0&&!isTen,isCurCol=ci===currentCol;
                           const isHov=hoverCell&&hoverCell.col===ci;
                           // 10th/first tick: 8px 2px wide; 5th tick: 4px 1.5px wide; curCol/hover override
-                          const h=isCurCol?8:(isFirst||isTen)?8:isFive?4:0;
-                          const w=isCurCol?2:(isFirst||isTen)?2:1.5;
+                          const h=isCurCol?8:isTen?8:isFive?4:0;
+                          const w=isCurCol?2:isTen?2:1.5;
                           const bg=isCurCol?C.accent:isHov?"#4a90d9":C.accent;
                           return <div key={ci} style={{width:cellSize,height:8,flexShrink:0,position:"relative"}}>
                             {h>0&&<div style={{position:"absolute",right:0,top:0,transform:"translateX(50%)",width:w,height:h,background:bg,transition:"background 0.1s"}}/>}
+                            {isFirst&&<div style={{position:"absolute",left:0,top:0,transform:"translateX(-50%)",width:2,height:8,background:C.accent}}/>}
                             {isHov&&!isCurCol&&<div style={{position:"absolute",right:0,bottom:-1,transform:"translateX(50%)",width:0,height:0,borderLeft:"3px solid transparent",borderRight:"3px solid transparent",borderTop:"4px solid #4a90d9"}}/>}
                           </div>;
                         })}
@@ -1991,7 +1993,7 @@ export default function KnittingApp() {
                       const isFiveRow=displayRow%5===0,isTenRow=displayRow%10===0;
                       const isHovRow=hoverCell&&hoverCell.row===ri;
                       return (
-                        <div key={ri} style={{display:"flex",alignItems:"center",background:isCurrent?accentRgba(0.15):"transparent",opacity:done?0.45:1,borderBottom:isTenRow?`2.5px solid ${C.accent}`:isFiveRow?`1.5px solid ${C.border}`:"none",borderTop:isCurrent?`2px solid ${C.accent}`:"2px solid transparent",boxSizing:"border-box",position:"relative"}}>
+                        <div key={ri} style={{display:"flex",alignItems:"center",background:isCurrent?accentRgba(0.15):"transparent",opacity:done?0.45:1,borderTop:isTenRow?`2.5px solid ${C.accent}`:isFiveRow?`2px solid ${C.border}`:isCurrent?`2px solid ${C.accent}`:"2px solid transparent",boxSizing:"border-box",position:"relative"}}>
                           {/* ── Row-range tracker columns ── */}
                           {rowRangeTrackers.map(tr=>{
                             const{riStart,riEnd}=rrRange(tr);
@@ -2022,9 +2024,9 @@ export default function KnittingApp() {
                             <button onClick={()=>toggleRowComplete(ri)} style={{width:13,height:13,borderRadius:"50%",flexShrink:0,border:done?"none":`1px solid ${C.border}`,background:done?C.accent:"transparent",cursor:"pointer",padding:0,display:"flex",alignItems:"center",justifyContent:"center"}}>
                               {done&&<span style={{color:contrastText(C.accent),fontSize:7,fontWeight:"bold"}}>✓</span>}
                             </button>
-                            {/* Row number — absolute so it sits right at the bottom border */}
+                            {/* Row number — sits on the row's top line (line n = top of row n), like the column ruler */}
                             {(isTenRow||isFiveRow||isCurrent||isHovRow)&&(
-                              <span style={{position:"absolute",bottom:1,left:18,fontSize:9,lineHeight:1,
+                              <span style={{position:"absolute",top:0,transform:"translateY(-50%)",left:18,fontSize:9,lineHeight:1,background:C.surface,padding:"0 1px",
                                 color:isCurrent?C.accent:isHovRow?"#4a90d9":isTenRow?C.accent:C.muted,
                                 fontWeight:(isCurrent||isTenRow||isHovRow)?"bold":"normal",
                                 transition:"color 0.1s",pointerEvents:"none",userSelect:"none"}}>
@@ -2069,7 +2071,7 @@ export default function KnittingApp() {
                                 onDoubleClick={()=>{
                   if(mistake)openModal("mistakeNote",{ri,ci,note:mistakeNote(ri,ci)});
                   else if(editMode&&!selMode&&!markerMode&&!pastePreview){
-                    updateProject(activeProject.id,{sections:(activeProject.sections||[]).map(sec=>sec.id===activeSectionId?{...sec,cells:sec.cells.map((row,r)=>r===ri?row.map((cell,c)=>c===ci?{...cell,stitch:"empty",yarn:null}:cell):row)}:sec)});
+                    setGrid(prev=>prev.map((row,r)=>r===ri?row.map((cell,c)=>c===ci?{...cell,stitch:"empty",yarn:null}:cell):row));
                   }
                 }}
                                 onClick={()=>{if(pastePreview)commitPaste(ri,ci);}}
@@ -2081,7 +2083,7 @@ export default function KnittingApp() {
                                   borderTop:isRepTop?`2.5px solid ${repColor}`:`0.5px solid rgba(184,165,149,0.3)`,
                                   borderBottom:isRepBottom?`2.5px solid ${repColor}`:`0.5px solid rgba(184,165,149,0.3)`,
                                   borderRight:isRepRight?`2.5px solid ${repColor}`:isTenCol?`2px solid ${C.accent}`:isFiveCol?`1.5px solid ${C.accent}`:`0.5px solid rgba(184,165,149,0.3)`,
-                                  borderLeft:isRepLeft?`2.5px solid ${repColor}`:isColPos&&!isActiveStitch?`1.5px solid ${C.accent}`:`0.5px solid rgba(184,165,149,0.3)`,
+                                  borderLeft:isRepLeft?`2.5px solid ${repColor}`:isColPos&&!isActiveStitch?`1.5px solid ${C.accent}`:ci===0?`2px solid ${C.accent}`:`0.5px solid rgba(184,165,149,0.3)`,
                                   outline:isActiveStitch?`2px solid ${C.accent}`:inSel?`2px solid ${C.accent}`:mistake?`1.5px solid ${C.red}`:undefined,
                                   outlineOffset:"-1px",
                                   display:"flex",alignItems:"center",justifyContent:"center",
@@ -2113,7 +2115,7 @@ export default function KnittingApp() {
                       </div>
                       {Array.from({length:gridCols},(_,ci)=>{
                         const isTenCol=(ci+1)%10===0,isFiveCol=(ci+1)%5===0&&!isTenCol;
-                        return <div key={ci} style={{width:cellSize,height:cellSize,flexShrink:0,background:STITCH_SHADES["co"],border:`0.5px solid rgba(100,80,60,0.3)`,borderRight:isTenCol?`2.5px solid ${C.accent}`:isFiveCol?`1.5px solid ${accentRgba(0.35)}`:`0.5px solid rgba(100,80,60,0.3)`,display:"flex",alignItems:"center",justifyContent:"center",fontSize:Math.max(8,cellSize*0.44),color:STITCH_TEXT["co"],fontWeight:"bold",cursor:"default"}}>{getStitch("co").symbol}</div>;
+                        return <div key={ci} style={{width:cellSize,height:cellSize,flexShrink:0,background:STITCH_SHADES["co"],border:`0.5px solid rgba(100,80,60,0.3)`,borderLeft:ci===0?`2px solid ${C.accent}`:`0.5px solid rgba(100,80,60,0.3)`,borderRight:isTenCol?`2.5px solid ${C.accent}`:isFiveCol?`1.5px solid ${accentRgba(0.35)}`:`0.5px solid rgba(100,80,60,0.3)`,display:"flex",alignItems:"center",justifyContent:"center",fontSize:Math.max(8,cellSize*0.44),color:STITCH_TEXT["co"],fontWeight:"bold",cursor:"default"}}>{getStitch("co").symbol}</div>;
                       })}
                     </div>
                     <ColRuler mt={2}/>
