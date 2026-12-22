@@ -18,6 +18,8 @@ import {
   buildPurchaseDate,
   loadJSON,
   escapeHtml,
+  resizeSection,
+  fitEdges,
 } from "./utils.js";
 
 describe("createGrid", () => {
@@ -338,5 +340,111 @@ describe("escapeHtml", () => {
     expect(escapeHtml(null)).toBe("");
     expect(escapeHtml(undefined)).toBe("");
     expect(escapeHtml(12)).toBe("12");
+  });
+});
+
+describe("resizeSection", () => {
+  // 4 rows x 5 cols with one purl at row 1, col 2 and something attached to everything
+  const build = () => {
+    const s = makeSection("Body", 4, 5);
+    s.grid[1][2] = { stitch: "purl", yarn: "y1" };
+    return {
+      ...s,
+      completedRows: [1, 3],
+      currentRow: 1,
+      currentCol: 2,
+      rowNotes: { 1: "note" },
+      rowRepeats: { 1: { total: 3, done: 1 } },
+      mistakeMarkers: { "1_2": "oops" },
+      stitchMarkers: ["1_2", "3_4"],
+      repeatMarkers: [{ id: "m", rStart: 1, rEnd: 2, cStart: 1, cEnd: 3, label: "Cable" }],
+      rowRangeTrackers: [{ id: "t", startDisplay: 1, endDisplay: 3, tickedRows: [1, 3] }],
+    };
+  };
+
+  it("changes nothing when no edge moves", () => {
+    const s = build();
+    expect({ ...s, ...resizeSection(s, {}) }).toEqual(s);
+  });
+
+  it("moves everything along with its stitch when rows and columns are added", () => {
+    const r = resizeSection(build(), { dTop: 2, dBottom: 1, dLeft: 3, dRight: 1 });
+    expect([r.rows, r.cols]).toEqual([7, 9]);
+    expect(r.grid[3][5]).toEqual({ stitch: "purl", yarn: "y1" });
+    expect(r.grid.flat().filter((c) => c.stitch !== "empty")).toHaveLength(1);
+    expect(r.completedRows).toEqual([3, 5]);
+    expect([r.currentRow, r.currentCol]).toEqual([3, 5]);
+    expect(r.rowNotes).toEqual({ 3: "note" });
+    expect(r.rowRepeats).toEqual({ 3: { total: 3, done: 1 } });
+    expect(r.mistakeMarkers).toEqual({ "3_5": "oops" });
+    expect(r.stitchMarkers).toEqual(["3_5", "5_7"]);
+    expect(r.repeatMarkers[0]).toMatchObject({ rStart: 3, rEnd: 4, cStart: 4, cEnd: 6 });
+    // displayed rows 1-3 become 2-4 because a row was added underneath
+    expect(r.rowRangeTrackers[0]).toMatchObject({ startDisplay: 2, endDisplay: 4, tickedRows: [3, 5] });
+  });
+
+  it("drops only what sat in the removed edges", () => {
+    const r = resizeSection(build(), { dBottom: -1, dRight: -2 });
+    expect([r.rows, r.cols]).toEqual([3, 3]);
+    expect(r.grid[1][2].stitch).toBe("purl");
+    expect(r.completedRows).toEqual([1]);
+    expect(r.rowNotes).toEqual({ 1: "note" });
+    expect(r.mistakeMarkers).toEqual({ "1_2": "oops" });
+    expect(r.stitchMarkers).toEqual(["1_2"]);
+    expect(r.repeatMarkers[0]).toMatchObject({ rStart: 1, rEnd: 2, cStart: 1, cEnd: 2 });
+    expect(r.rowRangeTrackers[0]).toMatchObject({ startDisplay: 1, endDisplay: 2, tickedRows: [1] });
+  });
+
+  it("removes markers and trackers that lie entirely in a removed edge", () => {
+    const r = resizeSection(build(), { dTop: -3 });
+    expect(r.repeatMarkers).toEqual([]);
+    expect(r.mistakeMarkers).toEqual({});
+    expect(r.rowNotes).toEqual({});
+    expect(r.completedRows).toEqual([0]);
+    expect(r.currentRow).toBe(0);
+  });
+
+  it("keeps the stitches and width of custom-width rows", () => {
+    const s = build();
+    s.rowWidths = { 0: 7, 2: 3 };
+    s.grid[0] = Array.from({ length: 7 }, () => ({ stitch: "knit", yarn: null }));
+    s.grid[2] = s.grid[2].slice(0, 3);
+    const grown = resizeSection(s, { dTop: 1, dLeft: 1 });
+    expect(grown.rowWidths).toEqual({ 1: 8, 3: 4 });
+    expect(grown.grid[1].filter((c) => c.stitch === "knit")).toHaveLength(7);
+    expect(grown.grid[3]).toHaveLength(4);
+    const cropped = resizeSection(s, { dRight: -1 });
+    expect(cropped.rowWidths).toEqual({ 0: 6, 2: 3 });
+  });
+
+  it("never goes below one row and one column", () => {
+    const r = resizeSection(build(), { dTop: -50, dLeft: -50 });
+    expect([r.rows, r.cols]).toEqual([1, 1]);
+    expect(r.grid).toHaveLength(1);
+    expect(r.grid[0]).toHaveLength(1);
+  });
+});
+
+describe("fitEdges", () => {
+  it("trims empty space on all four sides and keeps every stitch, knit included", () => {
+    const s = makeSection("Body", 10, 12);
+    s.grid[3][4] = { stitch: "purl", yarn: null };
+    s.grid[6][8] = { stitch: "knit", yarn: null };
+    const edges = fitEdges(s.grid, 10, 12);
+    expect(edges).toEqual({ dTop: -3, dBottom: -3, dLeft: -4, dRight: -3 });
+    const r = resizeSection(s, edges);
+    expect([r.rows, r.cols]).toEqual([4, 5]);
+    expect(r.grid[0][0].stitch).toBe("purl");
+    expect(r.grid[3][4].stitch).toBe("knit");
+  });
+
+  it("counts coloured cells without a stitch as used", () => {
+    const grid = createGrid(3, 3);
+    grid[1][1] = { stitch: "empty", yarn: "y1" };
+    expect(fitEdges(grid, 3, 3)).toEqual({ dTop: -1, dBottom: -1, dLeft: -1, dRight: -1 });
+  });
+
+  it("leaves an empty chart alone", () => {
+    expect(fitEdges(createGrid(5, 5), 5, 5)).toEqual({ dTop: 0, dBottom: 0, dLeft: 0, dRight: 0 });
   });
 });

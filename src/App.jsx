@@ -4,7 +4,7 @@ import {
   createGrid, newId, today, contrastText, hexToRgba,
   makeSection, compressImage, loadJSON, escapeHtml,
   extractSelection, rotateCW, flipH, flipV,
-  migrateProject,
+  migrateProject, resizeSection, fitEdges,
 } from "./utils.js";
 import {
   DEFAULT_THEME, THEME_FIELDS, BUILTIN_STITCHES, GROUPS, GROUP_LABELS,
@@ -64,10 +64,12 @@ export default function KnittingApp() {
     const saved=loadJSON("ww_projects",null);
     return saved?saved.map(migrateProject):INIT_PROJECTS.map(p=>migrateProject({...p,activeSectionId:p.sections[0].id}));
   });
-  const [activeProjectId, setActiveProjectId] = useState(()=>{
+  const [storedProjectId, setActiveProjectId] = useState(()=>{
     try{return localStorage.getItem("ww_active_project_id")||"p1";}catch{return "p1";}
   });
-  const activeProject = projects.find(p=>p.id===activeProjectId)||projects[0];
+  const activeProject = projects.find(p=>p.id===storedProjectId)||projects[0];
+  // Always the id of the project on screen, even if the stored one has been deleted
+  const activeProjectId = activeProject.id;
   const yarnPalette   = activeProject.yarnPalette||[];
 
   const updateProject = (id,changes) => setProjects(prev=>prev.map(p=>p.id===id?{...p,...changes}:p));
@@ -82,9 +84,9 @@ export default function KnittingApp() {
   const updateActiveSection = changes => updateSection(activeProjectId, activeSectionId, changes);
 
   // Derived section state
-  const grid          = activeSection?.grid         || createGrid(20,30);
   const gridRows      = activeSection?.rows         || 20;
   const gridCols      = activeSection?.cols         || 30;
+  const grid          = activeSection?.grid         || createGrid(gridRows,gridCols);
   const currentRow    = activeSection?.currentRow   ?? gridRows-1;
   const currentCol    = activeSection?.currentCol   ?? null;
   const completedRows = new Set(activeSection?.completedRows||[]);
@@ -164,7 +166,7 @@ export default function KnittingApp() {
   const [redoStack, setRedoStack] = useState([]);
   const strokeStartRef  = useRef(null);  // grid snapshot at start of paint stroke
   const didDrawRef      = useRef(false); // whether any cell was painted this stroke
-  const strokeEraseRef  = useRef(false); // true when stroke started on a filled cell (edit mode clear)
+  const strokeEraseRef  = useRef(false); // true when stroke started on a cell already holding the selected stitch (edit mode clear)
 
   // ── Clipboard library (global, across all projects) ───────────────────
   const [clipboard, setClipboard]       = useState([]); // [{id,name,cells,rows,cols,date}]
@@ -377,28 +379,28 @@ export default function KnittingApp() {
 
   // ── Derived ───────────────────────────────────────────────────────────
   // ── Undo / Redo helpers ───────────────────────────────────────────────
+  // A history entry holds the section fields to put back. Painting only needs the grid and
+  // row widths; Clear and Resize pass an object with everything they change.
   const pushUndo = (snapshot) => {
-    setUndoStack(prev=>[...prev.slice(-49), snapshot.map(r=>r.map(c=>({...c})))]);
+    const entry=Array.isArray(snapshot)?{grid:snapshot,rowWidths}:snapshot;
+    setUndoStack(prev=>[...prev.slice(-49),entry]);
     setRedoStack([]);
   };
-  const undo = () => {
-    setUndoStack(prev=>{
-      if(!prev.length)return prev;
-      const snapshot=prev[prev.length-1];
-      setRedoStack(r=>[...r.slice(-49), grid.map(row=>row.map(c=>({...c})))]);
-      setGrid(snapshot);
-      return prev.slice(0,-1);
-    });
+  // Current values of the given section fields, ready to be put back later
+  const sectionSnapshot = keys => {
+    const current={...activeSection,grid,rows:gridRows,cols:gridCols};
+    return Object.fromEntries(keys.map(k=>[k,current[k]]));
   };
-  const redo = () => {
-    setRedoStack(prev=>{
-      if(!prev.length)return prev;
-      const snapshot=prev[prev.length-1];
-      setUndoStack(u=>[...u.slice(-49), grid.map(row=>row.map(c=>({...c})))]);
-      setGrid(snapshot);
-      return prev.slice(0,-1);
-    });
+  const stepHistory = (stack,setFrom,setTo) => {
+    if(!stack.length)return;
+    const entry=stack[stack.length-1];
+    const opposite=sectionSnapshot(Object.keys(entry));
+    setFrom(prev=>prev.slice(0,-1));
+    setTo(prev=>[...prev.slice(-49),opposite]);
+    updateActiveSection(entry);
   };
+  const undo = () => stepHistory(undoStack,setUndoStack,setRedoStack);
+  const redo = () => stepHistory(redoStack,setRedoStack,setUndoStack);
   // Keep refs current so keyboard handler never goes stale
   const undoRef = useRef(undo); undoRef.current = undo;
   const redoRef = useRef(redo); redoRef.current = redo;
@@ -469,9 +471,12 @@ export default function KnittingApp() {
   const handleCellDown  = (r,c)=>{
     if(selMode){setSelDrag(true);setSelection({r1:r,c1:c,r2:r,c2:c});setSelAction(null);}
     else{
-      // In edit mode: clicking a filled cell starts an erase stroke
-      const cellStitch=grid[r]?.[c]?.stitch;
-      strokeEraseRef.current = editMode && !!cellStitch && cellStitch!=="empty" && selectedStitch!=="mistake";
+      // In edit mode: clicking a cell that already holds the selected stitch and colour starts
+      // an erase stroke. Any other filled cell is painted over.
+      const cell=grid[r]?.[c];
+      const filled=!!cell?.stitch&&cell.stitch!=="empty";
+      const sameAsBrush=cell?.stitch===selectedStitch&&(!selectedYarn||cell?.yarn===selectedYarn);
+      strokeEraseRef.current = editMode && filled && (selectedStitch==="empty"||sameAsBrush);
       // Snapshot grid before stroke begins for undo
       strokeStartRef.current=grid.map(row=>row.map(c=>({...c})));
       didDrawRef.current=false;
@@ -488,8 +493,7 @@ export default function KnittingApp() {
     setIsDrawing(false);
     // Commit stroke to undo stack if any cells were actually painted
     if(didDrawRef.current&&strokeStartRef.current){
-      setUndoStack(prev=>[...prev.slice(-49),strokeStartRef.current]);
-      setRedoStack([]);
+      pushUndo(strokeStartRef.current);
       strokeStartRef.current=null;
       didDrawRef.current=false;
     }
@@ -527,25 +531,19 @@ export default function KnittingApp() {
   };
 
   // ── Resize section ────────────────────────────────────────────────────
-  const applyResizeDirectional = (orgRows,orgCols,dTop,dBottom,dLeft,dRight)=>{
-    const r=Math.max(1,orgRows+dTop+dBottom);
-    const c=Math.max(1,orgCols+dLeft+dRight);
-    const ng=createGrid(r,c);
-    const rowOffset=Math.max(0,dTop);
-    const colOffset=Math.max(0,dLeft);
-    const srcRowStart=Math.max(0,-dTop);
-    const srcColStart=Math.max(0,-dLeft);
-    const srcRows=Math.min(grid.length-srcRowStart,r-rowOffset);
-    const srcCols=Math.min((grid[0]?.length||0)-srcColStart,c-colOffset);
-    for(let ri=0;ri<srcRows;ri++) for(let ci=0;ci<srcCols;ci++){
-      if(ng[ri+rowOffset]&&ng[ri+rowOffset][ci+colOffset]&&grid[ri+srcRowStart]&&grid[ri+srcRowStart][ci+srcColStart])
-        ng[ri+rowOffset][ci+colOffset]={...grid[ri+srcRowStart][ci+srcColStart]};
+  const applyResizeDirectional = (dTop,dBottom,dLeft,dRight)=>{
+    if(activeSection&&(dTop||dBottom||dLeft||dRight)){
+      const changes=resizeSection({...activeSection,grid,rows:gridRows,cols:gridCols},{dTop,dBottom,dLeft,dRight});
+      pushUndo(sectionSnapshot(Object.keys(changes)));
+      updateActiveSection(changes);
     }
-    updateActiveSection({rows:r,cols:c,grid:ng,completedRows:[],currentRow:r-1,rowWidths:{},mistakeMarkers:{},stitchMarkers:[],rowNotes:{}});
     setSelection(null);setSelAction(null);closeModal();
   };
   const clearGrid = ()=>{
-    updateActiveSection({grid:createGrid(gridRows,gridCols),completedRows:[],currentRow:gridRows-1,rowNotes:{},rowWidths:{},rowRepeats:{},mistakeMarkers:{},stitchMarkers:[],repeatMarkers:[]});
+    if(!window.confirm(`Clear the whole "${activeSection?.name||"section"}" chart? This removes its stitches, ticked rows, row notes, mistakes and markers.\n\nUndo can bring it back until you switch sections or close the app.`))return;
+    const changes={grid:createGrid(gridRows,gridCols),completedRows:[],currentRow:gridRows-1,rowNotes:{},rowWidths:{},rowRepeats:{},mistakeMarkers:{},stitchMarkers:[],repeatMarkers:[]};
+    pushUndo(sectionSnapshot(Object.keys(changes)));
+    updateActiveSection(changes);
     setSelection(null);setSelAction(null);
   };
 
@@ -637,6 +635,7 @@ export default function KnittingApp() {
       dst.grid.forEach((row,ri)=>row.forEach((cell,ci)=>{newGrid[ri][ci]={...cell};}));
       src.grid.forEach((row,ri)=>row.forEach((cell,ci)=>{newGrid[dst.rows+ri][ci]={...cell};}));
     }
+    pushUndo(sectionSnapshot(["rows","cols","grid"]));
     updateActiveSection({rows:newRows,cols:newCols,grid:newGrid});
     closeModal();
   };
@@ -977,15 +976,7 @@ export default function KnittingApp() {
             </div>
           </div>
         );
-        const fitToData=()=>{
-          let minR=grid.length-1,maxR=0,minC2=(grid[0]?.length||0)-1,maxC2=0,found=false;
-          for(let r=0;r<grid.length;r++) for(let c=0;c<(grid[r]?.length||0);c++){
-            const st=grid[r][c]?.stitch;
-            if(st&&st!=="knit"&&st!=="empty"){if(r<minR)minR=r;if(r>maxR)maxR=r;if(c<minC2)minC2=c;if(c>maxC2)maxC2=c;found=true;}
-          }
-          if(!found){minR=0;maxR=orgR-1;minC2=0;maxC2=orgC-1;}
-          setModalData(d=>({...d,dTop:0,dBottom:(maxR-minR+1)-orgR,dLeft:0,dRight:(maxC2-minC2+1)-orgC}));
-        };
+        const fitToData=()=>setModalData(d=>({...d,...fitEdges(grid,orgR,orgC)}));
         return (
           <Modal theme={C} title="Resize Grid" onClose={closeModal} width={580}>
             <div style={{display:"flex",gap:20}}>
@@ -1036,7 +1027,7 @@ export default function KnittingApp() {
               </div>
             </div>
             <div style={{marginTop:14,paddingTop:12,borderTop:`1px solid ${C.border}`,display:"flex",gap:10,justifyContent:"center"}}>
-              <button onClick={()=>applyResizeDirectional(orgR,orgC,dTop,dBottom,dLeft,dRight)} style={{...btnPrimary,padding:"6px 32px",fontSize:13}}>✓ Apply</button>
+              <button onClick={()=>applyResizeDirectional(dTop,dBottom,dLeft,dRight)} style={{...btnPrimary,padding:"6px 32px",fontSize:13}}>✓ Apply</button>
               <button onClick={closeModal} style={{...btnSecondary,padding:"6px 32px",fontSize:13}}>✕ Cancel</button>
             </div>
           </Modal>

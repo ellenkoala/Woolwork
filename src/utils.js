@@ -36,6 +36,70 @@ export function makeSection(name="Section 1",rows=20,cols=30){
   return {id:newId(),name,rows,cols,grid:createGrid(rows,cols),completedRows:[],currentRow:rows-1,currentCol:null,rowNotes:{},rowWidths:{},rowRepeats:{},mistakeMarkers:{},stitchMarkers:[],repeatMarkers:[],patternRepeats:[],rowRangeTrackers:[]};
 }
 
+// ── Resizing ─────────────────────────────────────────────────────────────
+// Adds (positive) or removes (negative) rows/columns at each edge of a section and returns
+// the changed fields. Everything tied to a row or stitch — ticks, notes, markers, custom
+// widths, trackers — moves with it; only what sits in a removed edge is dropped.
+export function resizeSection(section,{dTop=0,dBottom=0,dLeft=0,dRight=0}){
+  const s=migrateSection(section);
+  const rows=Math.max(1,s.rows+dTop+dBottom),cols=Math.max(1,s.cols+dLeft+dRight);
+  const rowOk=r=>r>=0&&r<rows;
+  const clamp=(v,max)=>Math.max(0,Math.min(max,v));
+
+  const grid=createGrid(rows,cols),rowWidths={};
+  s.grid.forEach((srcRow,ri)=>{
+    const r=ri+dTop;
+    if(!rowOk(r))return;
+    let width=cols;
+    if(s.rowWidths[ri]!=null){
+      // A custom-width row keeps its own width, less any columns removed from it
+      width=srcRow.length+dLeft;
+      if(dRight<0)width=srcRow.length>s.cols?width+dRight:Math.min(width,cols);
+      width=Math.max(1,Math.min(300,width));
+      if(width!==cols)rowWidths[r]=width;
+    }
+    grid[r]=Array.from({length:width},(_,c)=>srcRow[c-dLeft]?{...srcRow[c-dLeft]}:{stitch:"empty",yarn:null});
+  });
+
+  const moveRows=list=>list.map(r=>r+dTop).filter(rowOk);
+  const moveRowKeys=obj=>Object.fromEntries(Object.entries(obj).map(([r,v])=>[+r+dTop,v]).filter(([r])=>rowOk(r)));
+  // "row_col" keys; null if that stitch no longer exists
+  const moveCell=key=>{
+    const [r,c]=key.split("_").map(Number);
+    return grid[r+dTop]?.[c+dLeft]?`${r+dTop}_${c+dLeft}`:null;
+  };
+
+  return {
+    rows,cols,grid,rowWidths,
+    completedRows:moveRows(s.completedRows),
+    currentRow:clamp((s.currentRow??s.rows-1)+dTop,rows-1),
+    currentCol:s.currentCol==null?null:clamp(s.currentCol+dLeft,cols-1),
+    rowNotes:moveRowKeys(s.rowNotes),
+    rowRepeats:moveRowKeys(s.rowRepeats),
+    mistakeMarkers:Object.fromEntries(Object.entries(s.mistakeMarkers).map(([k,v])=>[moveCell(k),v]).filter(([k])=>k)),
+    stitchMarkers:s.stitchMarkers.map(moveCell).filter(Boolean),
+    repeatMarkers:s.repeatMarkers
+      .map(m=>({...m,rStart:Math.max(0,m.rStart+dTop),rEnd:Math.min(rows-1,m.rEnd+dTop),cStart:Math.max(0,m.cStart+dLeft),cEnd:Math.min(cols-1,m.cEnd+dLeft)}))
+      .filter(m=>m.rStart<=m.rEnd&&m.cStart<=m.cEnd),
+    // Trackers store row numbers as shown on screen, counted from the bottom
+    rowRangeTrackers:s.rowRangeTrackers
+      .map(t=>({...t,startDisplay:Math.max(1,t.startDisplay+dBottom),endDisplay:Math.min(rows,t.endDisplay+dBottom),tickedRows:moveRows(t.tickedRows||[])}))
+      .filter(t=>t.startDisplay<=t.endDisplay),
+  };
+}
+
+// Edge changes that trim a section down to its used cells (any stitch, or a yarn colour).
+// Never adds rows or columns; an empty chart is left as it is.
+export function fitEdges(grid,rows,cols){
+  let top=Infinity,bottom=-1,left=Infinity,right=-1;
+  grid.forEach((row,r)=>row.forEach((cell,c)=>{
+    if((!cell.stitch||cell.stitch==="empty")&&!cell.yarn)return;
+    top=Math.min(top,r);bottom=Math.max(bottom,r);left=Math.min(left,c);right=Math.max(right,c);
+  }));
+  if(bottom<0)return{dTop:0,dBottom:0,dLeft:0,dRight:0};
+  return{dTop:0-top,dBottom:Math.min(0,bottom-(rows-1)),dLeft:0-left,dRight:Math.min(0,right-(cols-1))};
+}
+
 // ── Selection helpers ────────────────────────────────────────────────────
 export function extractSelection(grid,sel){
   const r1=Math.min(sel.r1,sel.r2),r2=Math.max(sel.r1,sel.r2);

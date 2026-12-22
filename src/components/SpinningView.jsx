@@ -21,6 +21,18 @@ export function SpinningView({
 }) {
   const C = theme;
 
+  // Opens the edit form with every field filled in; saving overwrites them all, so none may be missing
+  const openEditProject=sp=>{
+    const spFibers=sp.fibers?.length?sp.fibers:[{type:sp.fiberType||"",pct:100}];
+    setEditingSpinProject(sp.id);
+    openModal("newSpinProject",{
+      spName:sp.name,spDesc:sp.description||"",spFibers,spFiberWeight:sp.fiberWeight||"",
+      spSource:sp.source,spColorway:sp.colorway,spPurchasePlace:sp.purchasePlace,
+      spTool:sp.tool||"Wheel",spToolDetails:sp.toolDetails,spRatio:sp.ratio,spPlies:sp.plies||2,
+      spTargetYardage:sp.targetYardage||"",spStatus:sp.status,
+    });
+  };
+
   return (
     <>
       {/* New / Edit spinning project */}
@@ -122,7 +134,7 @@ export function SpinningView({
                   </div>
                   <div style={{display:"flex",gap:6,flexShrink:0,flexWrap:"wrap",justifyContent:"flex-end"}}>
                     <button onClick={()=>{setActiveSpinId(sp.id);setSpinView("detail");}} style={{...btnPrimary,fontSize:11}}>Open</button>
-                    <button onClick={()=>{setEditingSpinProject(sp.id);const spFibers=sp.fibers?.length?sp.fibers:(sp.fiberType?[{type:sp.fiberType,pct:100}]:[{type:"",pct:100}]);openModal("newSpinProject",{spName:sp.name,spDesc:sp.description||"",spFibers,spFiberWeight:sp.fiberWeight||"",spSource:sp.source,spColorway:sp.colorway,spPurchasePlace:sp.purchasePlace,spTool:sp.tool||"Wheel",spToolDetails:sp.toolDetails,spRatio:sp.ratio,spPlies:sp.plies||2,spTargetYardage:sp.targetYardage||"",spStatus:sp.status});}} style={{...btnSecondary,fontSize:11}}>Edit</button>
+                    <button onClick={()=>openEditProject(sp)} style={{...btnSecondary,fontSize:11}}>Edit</button>
                     <button onClick={()=>deleteSpinProject(sp)} style={{...btnDanger,fontSize:11}}>Delete</button>
                   </div>
                 </div>
@@ -141,7 +153,7 @@ export function SpinningView({
             <div style={{fontSize:16,fontWeight:"bold"}}>{activeSpinProject.name}</div>
             {(()=>{const stBg=activeSpinProject.status==="Finished"?C.green:activeSpinProject.status==="Plying"?"#c09050":C.accent;return<span style={{fontSize:10,padding:"2px 8px",borderRadius:10,background:stBg,color:contrastText(stBg)}}>{activeSpinProject.status}</span>;})()}
             <div style={{marginLeft:"auto",display:"flex",gap:8,flexWrap:"wrap"}}>
-              <button onClick={()=>{setEditingSpinProject(activeSpinId);openModal("newSpinProject",{spName:activeSpinProject.name,spFiberType:activeSpinProject.fiberType,spFiberWeight:activeSpinProject.fiberWeight||"",spSource:activeSpinProject.source,spColorway:activeSpinProject.colorway,spPurchasePlace:activeSpinProject.purchasePlace,spTool:activeSpinProject.tool||"Wheel",spToolDetails:activeSpinProject.toolDetails,spRatio:activeSpinProject.ratio,spPlies:activeSpinProject.plies||2,spTargetYardage:activeSpinProject.targetYardage||"",spStatus:activeSpinProject.status});}} style={{...btnSecondary,fontSize:12}}>Edit Info</button>
+              <button onClick={()=>openEditProject(activeSpinProject)} style={{...btnSecondary,fontSize:12}}>Edit Info</button>
               <button onClick={()=>spinPhotoInputRef.current?.click()} style={{...btnSecondary,fontSize:12}}>📷 Photo</button>
               <button onClick={()=>openModal("export",{exportContext:"spinning-project"})} style={{...btnSecondary,fontSize:12}}>⬇ Export</button>
               <button onClick={()=>{setSpinLogDate(today());setSpinLogHours("");setSpinLogGSpun("");setSpinLogNote("");openModal("spinLog");}} style={btnPrimary}>+ Log Session</button>
