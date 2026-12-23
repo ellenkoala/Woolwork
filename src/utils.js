@@ -33,7 +33,7 @@ export function escapeHtml(v){
 }
 
 export function makeSection(name="Section 1",rows=20,cols=30){
-  return {id:newId(),name,rows,cols,grid:createGrid(rows,cols),completedRows:[],currentRow:rows-1,currentCol:null,rowNotes:{},rowWidths:{},rowRepeats:{},mistakeMarkers:{},stitchMarkers:[],repeatMarkers:[],patternRepeats:[],rowRangeTrackers:[]};
+  return {id:newId(),name,rows,cols,grid:createGrid(rows,cols),completedRows:[],currentRow:rows-1,currentCol:null,rowNotes:{},rowWidths:{},rowRepeats:{},mistakeMarkers:{},stitchMarkers:[],repeatMarkers:[],patternRepeats:[],rowRangeTrackers:[],repeatBlock:null,pieces:[],activePieceId:null};
 }
 
 // ── Resizing ─────────────────────────────────────────────────────────────
@@ -69,6 +69,12 @@ export function resizeSection(section,{dTop=0,dBottom=0,dLeft=0,dRight=0}){
     return grid[r+dTop]?.[c+dLeft]?`${r+dTop}_${c+dLeft}`:null;
   };
 
+  const moveBlock=b=>{
+    if(!b)return null;
+    const cStart=Math.max(0,b.cStart+dLeft),cEnd=Math.min(cols-1,b.cEnd+dLeft);
+    return cStart<=cEnd?{...b,cStart,cEnd}:null;
+  };
+
   return {
     rows,cols,grid,rowWidths,
     completedRows:moveRows(s.completedRows),
@@ -85,6 +91,8 @@ export function resizeSection(section,{dTop=0,dBottom=0,dLeft=0,dRight=0}){
     rowRangeTrackers:s.rowRangeTrackers
       .map(t=>({...t,startDisplay:Math.max(1,t.startDisplay+dBottom),endDisplay:Math.min(rows,t.endDisplay+dBottom),tickedRows:moveRows(t.tickedRows||[])}))
       .filter(t=>t.startDisplay<=t.endDisplay),
+    repeatBlock:moveBlock(s.repeatBlock),
+    pieces:s.pieces.map(p=>({...p,row:clamp(p.row+dTop,rows-1),tallies:moveRowKeys(p.tallies),memos:moveRowKeys(p.memos)})),
   };
 }
 
@@ -119,6 +127,7 @@ export function migrateSection(s) {
     rowRangeTrackers:[],patternRepeats:[],repeatMarkers:[],
     stitchMarkers:[],mistakeMarkers:{},rowRepeats:{},
     rowWidths:{},rowNotes:{},completedRows:[],currentCol:null,
+    repeatBlock:null,pieces:[],activePieceId:null,
     ...s,
   };
 }

@@ -19,6 +19,8 @@ import { ResetPasswordScreen } from "./components/ResetPasswordScreen.jsx";
 import { useLibrary } from "./hooks/useLibrary.js";
 import { useSpinning } from "./hooks/useSpinning.js";
 import { usePatternImport } from "./hooks/usePatternImport.js";
+import { PiecesPanel, PieceSetupModal, RowMarkModal, TallyCell } from "./components/Pieces.jsx";
+import { markRow, unmarkRow, setTally, rowsDoneThisRepeat, blockTimes, rowInstruction } from "./pieces.js";
 import { SpinningView } from "./components/SpinningView.jsx";
 import { LibraryView } from "./components/LibraryView.jsx";
 
@@ -87,9 +89,13 @@ export default function KnittingApp() {
   const gridRows      = activeSection?.rows         || 20;
   const gridCols      = activeSection?.cols         || 30;
   const grid          = activeSection?.grid         || createGrid(gridRows,gridCols);
-  const currentRow    = activeSection?.currentRow   ?? gridRows-1;
+  // With pieces set up, the current row and the ticked rows belong to the piece being worked
+  const pieces        = activeSection?.pieces       || [];
+  const activePiece   = pieces.find(p=>p.id===activeSection.activePieceId)||pieces[0]||null;
+  const repeatBlock   = activeSection?.repeatBlock  || null;
+  const currentRow    = activePiece ? activePiece.row : activeSection?.currentRow ?? gridRows-1;
   const currentCol    = activeSection?.currentCol   ?? null;
-  const completedRows = new Set(activeSection?.completedRows||[]);
+  const completedRows = activePiece ? rowsDoneThisRepeat(activePiece,gridRows) : new Set(activeSection?.completedRows||[]);
   const rowNotes      = activeSection?.rowNotes     || {};
   const rowWidths     = activeSection?.rowWidths    || {};
   const rowRepeats    = activeSection?.rowRepeats   || {};
@@ -101,7 +107,11 @@ export default function KnittingApp() {
 
   // Setters that write into the section
   const setGrid           = fn => updateActiveSection({grid: typeof fn==="function"?fn(grid):fn});
-  const setCurrentRow     = fn => updateActiveSection({currentRow: typeof fn==="function"?fn(currentRow):fn});
+  const updatePiece       = next => updateActiveSection({pieces:pieces.map(p=>p.id===next.id?next:p)});
+  const setCurrentRow     = fn => {
+    const next=typeof fn==="function"?fn(currentRow):fn;
+    if(activePiece)updatePiece({...activePiece,row:next});else updateActiveSection({currentRow:next});
+  };
   const setCurrentCol     = v  => updateActiveSection({currentCol: v});
   const setCompletedRows  = fn => { const next=typeof fn==="function"?fn(completedRows):fn; updateActiveSection({completedRows:[...next]}); };
   const setRowNotes       = fn => updateActiveSection({rowNotes:   typeof fn==="function"?fn(rowNotes):fn});
@@ -507,7 +517,7 @@ export default function KnittingApp() {
     }
   };
 
-  const toggleRowComplete = r => setCompletedRows(prev=>{const n=new Set(prev);n.has(r)?n.delete(r):n.add(r);return n;});
+  const toggleRowComplete = r => activePiece ? updatePiece(setTally(activePiece,r,(activePiece.tallies[r]||0)+(completedRows.has(r)?-1:1))) : setCompletedRows(prev=>{const n=new Set(prev);n.has(r)?n.delete(r):n.add(r);return n;});
 
   // ── Row width ─────────────────────────────────────────────────────────
   const setRowWidth = (ri,w)=>{
@@ -540,7 +550,7 @@ export default function KnittingApp() {
     setSelection(null);setSelAction(null);closeModal();
   };
   const clearGrid = ()=>{
-    if(!window.confirm(`Clear the whole "${activeSection?.name||"section"}" chart? This removes its stitches, ticked rows, row notes, mistakes and markers.\n\nUndo can bring it back until you switch sections or close the app.`))return;
+    if(!window.confirm(`Clear the whole "${activeSection?.name||"section"}" chart? This removes its stitches, ${activePiece?"":"ticked rows, "}row notes, mistakes and markers.${activePiece?" The row marks and memos for your pieces are kept.":""}\n\nUndo can bring it back until you switch sections or close the app.`))return;
     const changes={grid:createGrid(gridRows,gridCols),completedRows:[],currentRow:gridRows-1,rowNotes:{},rowWidths:{},rowRepeats:{},mistakeMarkers:{},stitchMarkers:[],repeatMarkers:[]};
     pushUndo(sectionSnapshot(Object.keys(changes)));
     updateActiveSection(changes);
@@ -952,6 +962,17 @@ export default function KnittingApp() {
           </div>
           {clipboard.length>0&&<div style={{marginTop:12,display:"flex",justifyContent:"flex-end"}}><button onClick={()=>setClipboard([])} style={{...btnDanger,fontSize:11}}>Clear all</button></div>}
         </Modal>
+      )}
+
+      {modal==="pieceSetup"&&(
+        <PieceSetupModal theme={C} btnPrimary={btnPrimary} btnSecondary={btnSecondary} btnDanger={btnDanger} inp={inp} lbl={lbl}
+          rows={gridRows} cols={gridCols} block={repeatBlock} pieces={pieces} onClose={closeModal}
+          onSave={(block,next)=>{updateActiveSection({repeatBlock:block,pieces:next});closeModal();}}/>
+      )}
+      {modal==="rowMark"&&pieces.some(p=>p.id===modalData.pieceId)&&(
+        <RowMarkModal theme={C} btnPrimary={btnPrimary} btnSecondary={btnSecondary} inp={inp} lbl={lbl}
+          piece={pieces.find(p=>p.id===modalData.pieceId)} ri={modalData.ri} rows={gridRows} onClose={closeModal}
+          onSave={next=>{updatePiece(next);closeModal();}}/>
       )}
 
       {/* Resize */}
@@ -1925,6 +1946,12 @@ export default function KnittingApp() {
               </div>
             </div>
 
+            <PiecesPanel theme={C} btnSecondary={btnSecondary} pieces={pieces} activePiece={activePiece} rows={gridRows}
+              cols={grid[currentRow]?.length??gridCols} block={repeatBlock} displayRow={gridRows-currentRow}
+              instruction={rowInstruction(grid[currentRow]||[],gridRows-currentRow,repeatBlock,blockTimes(repeatBlock,activePiece),
+                id=>id.startsWith("custom_")?getStitch(id).abbr:id)}
+              onSelect={id=>updateActiveSection({activePieceId:id,currentCol:null})} onSetup={()=>openModal("pieceSetup")}/>
+
             {/* ── Grid ── */}
             {/* Coordinate bar */}
             <div style={{display:"flex",alignItems:"center",gap:6,marginBottom:2,fontFamily:"monospace",fontSize:11,userSelect:"none"}}>
@@ -1974,8 +2001,20 @@ export default function KnittingApp() {
                     </div>
                   </div>
                 );
+                const TALLY_W=76;
+                // Rows can have their own widths, so pad each one out to keep the marks in line
+                const widest=Math.max(gridCols,...grid.map(r=>r.length));
                 return (
                   <>
+                    {(repeatBlock||pieces.length>0)&&(
+                      <div style={{display:"flex",height:18,fontSize:11,fontWeight:"bold",width:"max-content"}}>
+                        <div style={{flexShrink:0,width:96+(rowRangeTrackers.length*16)}}/>
+                        <div style={{position:"relative",flexShrink:0,width:widest*cellSize}}>
+                          {repeatBlock&&<div style={{position:"absolute",left:repeatBlock.cStart*cellSize,width:(repeatBlock.cEnd-repeatBlock.cStart+1)*cellSize,textAlign:"center",whiteSpace:"nowrap",color:C.green,boxSizing:"border-box",height:17,borderTop:`2px solid ${C.green}`}}>× {blockTimes(repeatBlock,activePiece)}</div>}
+                        </div>
+                        {pieces.map(p=><div key={p.id} title={p.name} style={{width:TALLY_W,boxSizing:"border-box",flexShrink:0,padding:"0 4px",overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap",color:p.id===activePiece.id?C.accent:C.muted}}>{p.name}</div>)}
+                      </div>
+                    )}
                     <ColRuler mb={2}/>
                     {grid.map((row,ri)=>{
                       const displayRow=gridRows-ri;
@@ -1984,7 +2023,7 @@ export default function KnittingApp() {
                       const isFiveRow=displayRow%5===0,isTenRow=displayRow%10===0;
                       const isHovRow=hoverCell&&hoverCell.row===ri;
                       return (
-                        <div key={ri} style={{display:"flex",alignItems:"center",background:isCurrent?accentRgba(0.15):"transparent",opacity:done?0.45:1,borderTop:isTenRow?`2.5px solid ${C.accent}`:isFiveRow?`2px solid ${C.border}`:isCurrent?`2px solid ${C.accent}`:"2px solid transparent",boxSizing:"border-box",position:"relative"}}>
+                        <div key={ri} style={{display:"flex",alignItems:"center",background:isCurrent?accentRgba(0.15):"transparent",opacity:done&&!activePiece?0.45:1,borderTop:isTenRow?`2.5px solid ${C.accent}`:isFiveRow?`2px solid ${C.border}`:isCurrent?`2px solid ${C.accent}`:"2px solid transparent",boxSizing:"border-box",position:"relative"}}>
                           {/* ── Row-range tracker columns ── */}
                           {rowRangeTrackers.map(tr=>{
                             const{riStart,riEnd}=rrRange(tr);
@@ -2073,14 +2112,15 @@ export default function KnittingApp() {
                                   border:`0.5px solid rgba(184,165,149,0.3)`,
                                   borderTop:isRepTop?`2.5px solid ${repColor}`:`0.5px solid rgba(184,165,149,0.3)`,
                                   borderBottom:isRepBottom?`2.5px solid ${repColor}`:`0.5px solid rgba(184,165,149,0.3)`,
-                                  borderRight:isRepRight?`2.5px solid ${repColor}`:isTenCol?`2px solid ${C.accent}`:isFiveCol?`1.5px solid ${C.accent}`:`0.5px solid rgba(184,165,149,0.3)`,
-                                  borderLeft:isRepLeft?`2.5px solid ${repColor}`:isColPos&&!isActiveStitch?`1.5px solid ${C.accent}`:ci===0?`2px solid ${C.accent}`:`0.5px solid rgba(184,165,149,0.3)`,
+                                  borderRight:isRepRight?`2.5px solid ${repColor}`:ci===repeatBlock?.cEnd?`2.5px solid ${C.green}`:isTenCol?`2px solid ${C.accent}`:isFiveCol?`1.5px solid ${C.accent}`:`0.5px solid rgba(184,165,149,0.3)`,
+                                  borderLeft:isRepLeft?`2.5px solid ${repColor}`:ci===repeatBlock?.cStart?`2.5px solid ${C.green}`:isColPos&&!isActiveStitch?`1.5px solid ${C.accent}`:ci===0?`2px solid ${C.accent}`:`0.5px solid rgba(184,165,149,0.3)`,
                                   outline:isActiveStitch?`2px solid ${C.accent}`:inSel?`2px solid ${C.accent}`:mistake?`1.5px solid ${C.red}`:undefined,
                                   outlineOffset:"-1px",
                                   display:"flex",alignItems:"center",justifyContent:"center",
                                   fontSize:Math.max(8,cellSize*0.44),color:isActiveStitch?contrastText(C.accent):tc,fontWeight:"bold",
                                   cursor:selMode?"crosshair":markerMode?"cell":pastePreview?"copy":"crosshair",
                                   position:"relative",boxSizing:"border-box",
+                                  opacity:done&&activePiece?0.45:1,
                                 }}>
                                 {mistake?"!":s.symbol}
                                 {isMarked&&(
@@ -2093,6 +2133,8 @@ export default function KnittingApp() {
                               </div>
                             );
                           })}
+                          {pieces.length>0&&<div style={{flexShrink:0,width:(widest-row.length)*cellSize}}/>}
+                          {pieces.map(p=><TallyCell key={p.id} theme={C} piece={p} ri={ri} rows={gridRows} active={p.id===activePiece.id} width={TALLY_W} height={cellSize} onClick={()=>openModal("rowMark",{pieceId:p.id,ri})}/>)}
                           {hasNote&&<span style={{fontSize:9,color:C.muted,fontStyle:"italic",paddingLeft:8,whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis",maxWidth:160}}>{rowNotes[ri]}</span>}
                         </div>
                       );
@@ -2134,10 +2176,15 @@ export default function KnittingApp() {
                 <button onClick={()=>setCurrentCol(currentCol===null?0:Math.min(gridCols-1,currentCol+1))} style={{...btnSecondary,padding:"3px 8px",fontSize:12}}>→</button>
                 {currentCol!==null&&<button onClick={()=>setCurrentCol(null)} title="Clear stitch position" style={{...btnSecondary,padding:"2px 6px",fontSize:10,color:C.muted}}>✕</button>}
               </div>
-              <span style={{fontSize:13,color:C.muted}}>✅ {completedCount}/{gridRows}</span>
+              <span style={{fontSize:13,color:C.muted}}>{activePiece&&<strong style={{color:C.text}}>{activePiece.name} </strong>}✅ {completedCount}/{gridRows}</span>
               {mistakeCount>0&&<span style={{fontSize:11,color:C.red,cursor:"pointer"}} onClick={()=>setMistakeMarkers({})}>⚠ {mistakeCount} mistake{mistakeCount!==1?"s":""} — <u>clear all</u></span>}
               <div style={{marginLeft:"auto",display:"flex",gap:8}}>
-                <button onClick={()=>{toggleRowComplete(currentRow);setCurrentRow(r=>Math.max(0,r-1));setCurrentCol(null);}} style={btnPrimary}>✓ Done → Next</button>
+                {activePiece
+                  ?<>
+                    <button onClick={()=>updatePiece(unmarkRow(activePiece,gridRows))} title="Take back the last row mark" style={btnSecondary}>↶ Take back mark</button>
+                    <button onClick={()=>{updatePiece(markRow(activePiece,gridRows));setCurrentCol(null);}} title={`Mark row ${gridRows-currentRow} for ${activePiece.name} and go to the next row`} style={btnPrimary}>✓ Row done</button>
+                  </>
+                  :<button onClick={()=>{toggleRowComplete(currentRow);setCurrentRow(r=>Math.max(0,r-1));setCurrentCol(null);}} style={btnPrimary}>✓ Done → Next</button>}
               </div>
             </div>
 

@@ -359,6 +359,8 @@ describe("resizeSection", () => {
       stitchMarkers: ["1_2", "3_4"],
       repeatMarkers: [{ id: "m", rStart: 1, rEnd: 2, cStart: 1, cEnd: 3, label: "Cable" }],
       rowRangeTrackers: [{ id: "t", startDisplay: 1, endDisplay: 3, tickedRows: [1, 3] }],
+      repeatBlock: { cStart: 1, cEnd: 3, times: 16 },
+      pieces: [{ id: "a", name: "1A", times: null, row: 1, tallies: { 1: 6, 3: 7 }, memos: { 1: "B" } }],
     };
   };
 
@@ -381,6 +383,8 @@ describe("resizeSection", () => {
     expect(r.repeatMarkers[0]).toMatchObject({ rStart: 3, rEnd: 4, cStart: 4, cEnd: 6 });
     // displayed rows 1-3 become 2-4 because a row was added underneath
     expect(r.rowRangeTrackers[0]).toMatchObject({ startDisplay: 2, endDisplay: 4, tickedRows: [3, 5] });
+    expect(r.repeatBlock).toEqual({ cStart: 4, cEnd: 6, times: 16 });
+    expect(r.pieces[0]).toMatchObject({ row: 3, tallies: { 3: 6, 5: 7 }, memos: { 3: "B" } });
   });
 
   it("drops only what sat in the removed edges", () => {
