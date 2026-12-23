@@ -19,6 +19,10 @@ import { ResetPasswordScreen } from "./components/ResetPasswordScreen.jsx";
 import { useLibrary } from "./hooks/useLibrary.js";
 import { useSpinning } from "./hooks/useSpinning.js";
 import { usePatternImport } from "./hooks/usePatternImport.js";
+import { GLYPHS } from "./glyphs.js";
+import { StitchSymbol } from "./components/StitchSymbol.jsx";
+import { KnitView } from "./components/KnitView.jsx";
+import { useIsPhone } from "./hooks/useIsPhone.js";
 import { buildBackup, parseBackup, mergeImported, importSummary } from "./backup.js";
 import { PiecesPanel, PieceSetupModal, RowMarkModal, TallyCell } from "./components/Pieces.jsx";
 import { markRow, unmarkRow, setTally, rowsDoneThisRepeat, blockTimes, rowInstruction } from "./pieces.js";
@@ -171,7 +175,8 @@ export default function KnittingApp() {
   const [selAction, setSelAction] = useState(null);    // result of extractSelection for actions
 
   // ── Undo / Redo ───────────────────────────────────────────────────────
-  const [editMode, setEditMode] = useState(true); // true = Edit, false = Working
+  const isPhone = useIsPhone();
+  const [editMode, setEditMode] = useState(!isPhone); // true = Edit, false = Working (on a phone: the knitting view)
 
   const [undoStack, setUndoStack] = useState([]);
   const [redoStack, setRedoStack] = useState([]);
@@ -518,6 +523,20 @@ export default function KnittingApp() {
     }
   };
 
+  // Knitting view: mark the current row and move on, or take the last mark back
+  const lastDoneRow = activePiece ? (currentRow===gridRows-1?0:currentRow+1) : completedRows.has(currentRow)?currentRow:currentRow+1;
+  const canTakeBack = activePiece ? !!activePiece.tallies[lastDoneRow] : completedRows.has(lastDoneRow);
+  const knitRowDone = ()=>{
+    if(activePiece)updatePiece(markRow(activePiece,gridRows));
+    else updateActiveSection({completedRows:[...new Set([...completedRows,currentRow])],currentRow:Math.max(0,currentRow-1)});
+  };
+  const knitTakeBack = ()=>{
+    if(activePiece)updatePiece(unmarkRow(activePiece,gridRows));
+    else updateActiveSection({completedRows:[...completedRows].filter(r=>r!==lastDoneRow),currentRow:lastDoneRow});
+  };
+  const instruction = rowInstruction(grid[currentRow]||[],gridRows-currentRow,repeatBlock,blockTimes(repeatBlock,activePiece),
+    id=>id.startsWith("custom_")?getStitch(id).abbr:getStitch(id).written||id);
+
   const toggleRowComplete = r => activePiece ? updatePiece(setTally(activePiece,r,(activePiece.tallies[r]||0)+(completedRows.has(r)?-1:1))) : setCompletedRows(prev=>{const n=new Set(prev);n.has(r)?n.delete(r):n.add(r);return n;});
 
   // ── Row width ─────────────────────────────────────────────────────────
@@ -726,7 +745,11 @@ export default function KnittingApp() {
         if(done){ctx.fillStyle="rgba(100,160,100,0.14)";ctx.fillRect(x,y,px,px);}
         ctx.strokeStyle=isCur?"#b8834a":"#c8beb4";ctx.lineWidth=isCur?1:0.5;ctx.strokeRect(x+.5,y+.5,px-1,px-1);
         const sym=(sm[cell.stitch]?.symbol)||"";
-        if(sym){ctx.fillStyle=tc;ctx.font=`bold ${Math.floor(px*.55)}px monospace`;ctx.textAlign="center";ctx.textBaseline="middle";ctx.fillText(sym,x+px/2,y+px/2);}
+        if(GLYPHS[sym]){
+          const size=px*.8;
+          ctx.save();ctx.translate(x+(px-size)/2,y+(px-size)/2);ctx.scale(size/24,size/24);
+          ctx.strokeStyle=tc;ctx.lineWidth=2.2;ctx.lineCap="round";ctx.stroke(new Path2D(GLYPHS[sym]));ctx.restore();
+        } else if(sym){ctx.fillStyle=tc;ctx.font=`bold ${Math.floor(px*.55)}px monospace`;ctx.textAlign="center";ctx.textBaseline="middle";ctx.fillText(sym,x+px/2,y+px/2);}
       });
       if(dispRow%5===0||dispRow===1||isCur){
         ctx.fillStyle=isCur?"#b8834a":"#9a8a7a";ctx.font=`${isCur?"bold ":""}8px sans-serif`;ctx.textAlign="right";ctx.textBaseline="middle";
@@ -800,12 +823,15 @@ export default function KnittingApp() {
     return ri>=r1&&ri<=r2&&ci>=c1&&ci<=c2;
   };
 
+  // The simple knitting screen replaces the Pattern page on a phone, unless the chart is being edited
+  const phoneKnitting = isPhone&&!editMode&&appMode==="knitting"&&view==="pattern";
+
   // ── Styles ────────────────────────────────────────────────────────────
   const btnPrimary   = {padding:"7px 16px",borderRadius:6,border:"none",background:C.accent,color:contrastText(C.accent),cursor:"pointer",fontSize:12,fontFamily:"inherit",fontWeight:"bold"};
   const btnSecondary = {padding:"6px 14px",borderRadius:6,border:`1px solid ${C.border}`,background:C.surface,color:C.text,cursor:"pointer",fontSize:12,fontFamily:"inherit"};
   const btnDanger    = {padding:"6px 14px",borderRadius:6,border:"1px solid #f5c0bb",background:"#fdecea",color:C.red,cursor:"pointer",fontSize:12,fontFamily:"inherit"};
-  const btnTab       = active=>({padding:"7px 16px",borderRadius:20,border:"none",cursor:"pointer",fontFamily:"inherit",fontSize:13,background:active?C.accent:"transparent",color:active?contrastText(C.accent):C.muted,transition:"all 0.2s"});
-  const inp          = {padding:"7px 10px",borderRadius:6,border:`1px solid ${C.border}`,background:C.surface,color:C.text,fontFamily:"inherit",fontSize:13,width:"100%",boxSizing:"border-box"};
+  const btnTab       = active=>({padding:isPhone?"11px 14px":"7px 16px",borderRadius:20,border:"none",cursor:"pointer",fontFamily:"inherit",fontSize:13,background:active?C.accent:"transparent",color:active?contrastText(C.accent):C.muted,transition:"all 0.2s"});
+  const inp          = {padding:"7px 10px",borderRadius:6,border:`1px solid ${C.border}`,background:C.surface,color:C.text,fontFamily:"inherit",fontSize:isPhone?16:13,width:"100%",boxSizing:"border-box"}; // iPhones zoom in on fields under 16px
   const lbl          = {fontSize:10,color:C.muted,letterSpacing:1,textTransform:"uppercase",display:"block",marginBottom:4};
 
   // ══════════════════════════════════════════════════════════════════════
@@ -1079,7 +1105,7 @@ export default function KnittingApp() {
             <span style={lbl}>Symbol (1–3 chars)</span>
             <div style={{display:"flex",gap:12,alignItems:"center"}}>
               <input maxLength={3} value={modalData.newSymbol??modalData.currentSymbol} onChange={e=>setModalData(d=>({...d,newSymbol:e.target.value}))} style={{...inp,width:80,textAlign:"center",fontSize:20,fontWeight:"bold"}}/>
-              <div style={{width:44,height:44,borderRadius:6,background:STITCH_SHADES[modalData.id]||"#e8e0d8",border:`1px solid ${C.border}`,display:"flex",alignItems:"center",justifyContent:"center",fontSize:20,color:STITCH_TEXT[modalData.id]||"#333",fontWeight:"bold"}}>{modalData.newSymbol??modalData.currentSymbol}</div>
+              <div style={{width:44,height:44,borderRadius:6,background:STITCH_SHADES[modalData.id]||"#e8e0d8",border:`1px solid ${C.border}`,display:"flex",alignItems:"center",justifyContent:"center",fontSize:20,color:STITCH_TEXT[modalData.id]||"#333",fontWeight:"bold"}}><StitchSymbol symbol={modalData.newSymbol??modalData.currentSymbol}/></div>
             </div>
           </div>
           <div style={{marginBottom:14}}><span style={lbl}>Description</span><input value={modalData.newDesc??modalData.currentDesc??""} onChange={e=>setModalData(d=>({...d,newDesc:e.target.value}))} style={inp}/></div>
@@ -1103,7 +1129,7 @@ export default function KnittingApp() {
               const hasOverride=!!stitchOverrides[st.id];
               return(
                 <div key={st.id} style={{display:"flex",alignItems:"center",gap:10,padding:"6px 10px",background:C.surface2,borderRadius:6,border:`1px solid ${C.border}`}}>
-                  <div style={{width:28,height:28,borderRadius:4,background:st.shade||STITCH_SHADES[st.id]||"#e8e0d8",border:`1px solid ${C.border}`,display:"flex",alignItems:"center",justifyContent:"center",fontSize:13,color:STITCH_TEXT[st.id]||"#333",fontWeight:"bold",flexShrink:0}}>{s.symbol}</div>
+                  <div style={{width:28,height:28,borderRadius:4,background:st.shade||STITCH_SHADES[st.id]||"#e8e0d8",border:`1px solid ${C.border}`,display:"flex",alignItems:"center",justifyContent:"center",fontSize:13,color:STITCH_TEXT[st.id]||"#333",fontWeight:"bold",flexShrink:0}}><StitchSymbol symbol={s.symbol}/></div>
                   <div style={{flex:1,minWidth:0}}>
                     <div style={{fontSize:12,fontWeight:"bold"}}>{s.label} <span style={{fontSize:10,color:C.muted,fontWeight:"normal"}}>({s.abbr})</span>{hasOverride&&<span style={{fontSize:9,color:C.accent,marginLeft:4}}>edited</span>}</div>
                     {s.desc&&<div style={{fontSize:11,color:C.muted,whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"}}>{s.desc}</div>}
@@ -1126,7 +1152,7 @@ export default function KnittingApp() {
                       <button onClick={()=>i>0&&setCustomStitches(p=>{const a=[...p];[a[i-1],a[i]]=[a[i],a[i-1]];return a;})} disabled={i===0} style={{background:"none",border:"none",cursor:i===0?"default":"pointer",color:i===0?C.border:C.muted,fontSize:9,padding:0,lineHeight:1}}>▲</button>
                       <button onClick={()=>i<customStitches.length-1&&setCustomStitches(p=>{const a=[...p];[a[i],a[i+1]]=[a[i+1],a[i]];return a;})} disabled={i===customStitches.length-1} style={{background:"none",border:"none",cursor:i===customStitches.length-1?"default":"pointer",color:i===customStitches.length-1?C.border:C.muted,fontSize:9,padding:0,lineHeight:1}}>▼</button>
                     </div>
-                    <div style={{width:28,height:28,borderRadius:4,background:st.shade||"#e8d5c4",border:`1px solid ${C.border}`,display:"flex",alignItems:"center",justifyContent:"center",fontSize:13,color:"#3a2a1a",fontWeight:"bold",flexShrink:0}}>{s.symbol}</div>
+                    <div style={{width:28,height:28,borderRadius:4,background:st.shade||"#e8d5c4",border:`1px solid ${C.border}`,display:"flex",alignItems:"center",justifyContent:"center",fontSize:13,color:"#3a2a1a",fontWeight:"bold",flexShrink:0}}><StitchSymbol symbol={s.symbol}/></div>
                     <div style={{flex:1,minWidth:0}}>
                       <div style={{fontSize:12,fontWeight:"bold"}}>{s.label} <span style={{fontSize:10,color:C.muted,fontWeight:"normal"}}>({s.abbr})</span></div>
                       {s.desc&&<div style={{fontSize:11,color:C.muted}}>{s.desc}</div>}
@@ -1573,16 +1599,16 @@ export default function KnittingApp() {
       )}
 
       {/* ═══ HEADER ══════════════════════════════════════════════════════ */}
-      <div style={{background:C.text,color:C.bg,padding:"14px 24px",display:"flex",alignItems:"center",justifyContent:"space-between",borderBottom:`3px solid ${C.accent}`}}>
-        <div style={{display:"flex",alignItems:"center",gap:10}}>
+      <div style={{background:C.text,color:C.bg,padding:isPhone?"8px 12px":"14px 24px",display:"flex",flexWrap:isPhone?"wrap":"nowrap",gap:isPhone?6:0,alignItems:"center",justifyContent:"space-between",borderBottom:`3px solid ${C.accent}`}}>
+        <div style={{display:isPhone?"none":"flex",alignItems:"center",gap:10}}>
           <span style={{fontSize:24}}>🧶</span>
           <div><div style={{fontSize:18,fontWeight:"bold",letterSpacing:1}}>Woolwork</div><div style={{fontSize:9,opacity:0.5,letterSpacing:2}}>KNITTING PATTERN STUDIO</div></div>
         </div>
-        <div style={{display:"flex",gap:5,alignItems:"center",flexWrap:"wrap"}}>
+        <div style={{display:"flex",gap:5,alignItems:"center",flexWrap:"wrap",minWidth:0}}>
           {/* Mode toggle */}
           <div style={{display:"flex",gap:2,background:"rgba(255,255,255,0.1)",borderRadius:20,padding:3,marginRight:6}}>
             {[["knitting","🧶 Knitting"],["spinning","🪡 Spinning"],["library","📚 Library"]].map(([m,label])=>(
-              <button key={m} onClick={()=>setAppMode(m)} style={{padding:"5px 14px",borderRadius:16,border:"none",cursor:"pointer",fontFamily:"inherit",fontSize:12,fontWeight:"bold",background:appMode===m?C.accent:"transparent",color:appMode===m?contrastText(C.accent):"rgba(255,255,255,0.65)",transition:"all 0.2s"}}>{label}</button>
+              <button key={m} onClick={()=>setAppMode(m)} style={{padding:isPhone?"11px 14px":"5px 14px",borderRadius:16,border:"none",cursor:"pointer",fontFamily:"inherit",fontSize:12,fontWeight:"bold",background:appMode===m?C.accent:"transparent",color:appMode===m?contrastText(C.accent):"rgba(255,255,255,0.65)",transition:"all 0.2s"}}>{label}</button>
             ))}
           </div>
           {appMode==="knitting"&&["pattern","projects","log","notes"].map(v=>(
@@ -1595,8 +1621,10 @@ export default function KnittingApp() {
               {label}
             </button>
           ))}
+          {!phoneKnitting&&<>
           <button onClick={()=>openModal("theme")} style={{...btnSecondary,marginLeft:8,fontSize:11,background:"transparent",border:"1px solid rgba(255,255,255,0.3)",color:"rgba(255,255,255,0.7)"}}>🎨 Theme</button>
           <button onClick={()=>openModal("manageLists")} style={{...btnSecondary,fontSize:11,background:"transparent",border:"1px solid rgba(255,255,255,0.3)",color:"rgba(255,255,255,0.7)"}}>📋 Lists</button>
+          </>}
           {cloudEnabled&&(session
             ?<button onClick={()=>supabase.auth.signOut()} style={{...btnSecondary,fontSize:11,background:"transparent",border:"1px solid rgba(255,255,255,0.3)",color:"rgba(255,255,255,0.7)"}}>↩ Sign out</button>
             :<button onClick={()=>setGuestMode(false)} style={{...btnSecondary,fontSize:11,background:"transparent",border:"1px solid rgba(255,255,255,0.3)",color:"rgba(255,255,255,0.7)"}}>↩ Sign in</button>
@@ -1605,9 +1633,9 @@ export default function KnittingApp() {
       </div>
 
       {/* Project banner — knitting only */}
-      <div style={{background:C.surface2,borderBottom:`1px solid ${C.border}`,padding:"8px 24px",display:appMode==="knitting"?"flex":"none",alignItems:"center",gap:12,flexWrap:"wrap"}}>
+      <div style={{background:C.surface2,borderBottom:`1px solid ${C.border}`,padding:isPhone?"6px 12px":"8px 24px",display:appMode==="knitting"?"flex":"none",alignItems:"center",gap:12,flexWrap:"wrap"}}>
         <div style={{fontWeight:"bold",fontSize:14}}>{activeProject.name}</div>
-        <div style={{fontSize:12,color:C.muted}}>🪡 {activeProject.yarn} · {activeProject.needles}</div>
+        {!isPhone&&<div style={{fontSize:12,color:C.muted}}>🪡 {activeProject.yarn} · {activeProject.needles}</div>}
         <span style={{fontSize:10,padding:"2px 8px",borderRadius:10,background:activeProject.status==="Complete"?C.green:activeProject.status==="Paused"?"#c09050":C.accent,color:contrastText(activeProject.status==="Complete"?C.green:activeProject.status==="Paused"?"#c09050":C.accent)}}>{activeProject.status}</span>
         {mistakeCount>0&&<span style={{fontSize:11,padding:"2px 8px",borderRadius:10,background:"#fdecea",color:C.red,border:"1px solid #f5c0bb"}}>⚠ {mistakeCount} mistake{mistakeCount!==1?"s":""}</span>}
         <div style={{marginLeft:"auto",display:"flex",alignItems:"center",gap:10}}>
@@ -1643,10 +1671,20 @@ export default function KnittingApp() {
         </div>
       )}
 
-      <div style={{padding:"16px 24px"}}>
-
+      <div style={{padding:isPhone?"10px 12px":"16px 24px"}}>
         {/* ═══ PATTERN VIEW ════════════════════════════════════════════ */}
-        {appMode==="knitting"&&view==="pattern"&&(
+        {appMode==="knitting"&&view==="pattern"&&phoneKnitting&&(
+          <KnitView theme={C} btnPrimary={btnPrimary} btnSecondary={btnSecondary} inp={inp}
+            sections={activeProject.sections||[]} activeSectionId={activeSectionId} onSection={switchSection}
+            grid={grid} currentRow={currentRow} doneRows={completedRows} block={repeatBlock} pieces={pieces} activePiece={activePiece}
+            instruction={instruction} rowNote={rowNotes[currentRow]}
+            cellLook={(cell,ri,ci)=>hasMistake(ri,ci)?{bg:"#fdecea",color:C.red,symbol:"!"}
+              :{bg:getCellBg(cell),color:getCellText(cell),symbol:getStitch(cell.stitch).symbol,blank:cell.stitch==="empty"&&!cell.yarn}}
+            onPiece={id=>updateActiveSection({activePieceId:id,currentCol:null})} onSetup={()=>openModal("pieceSetup")}
+            onMemo={()=>activePiece?openModal("rowMark",{pieceId:activePiece.id,ri:currentRow}):openModal("rowNote",{ri:currentRow,text:rowNotes[currentRow]||""})}
+            onRow={setCurrentRow} onDone={knitRowDone} onTakeBack={knitTakeBack} canTakeBack={canTakeBack} onDraw={()=>setEditMode(true)}/>
+        )}
+        {appMode==="knitting"&&view==="pattern"&&!phoneKnitting&&(
           <div>
 
             {/* ── Section selector ── */}
@@ -1681,7 +1719,7 @@ export default function KnittingApp() {
                     const s=getStitch(st.id);
                     return (
                       <div key={st.id} style={{display:"flex",alignItems:"center",gap:5}}>
-                        <div style={{width:20,height:20,borderRadius:3,background:st.shade||STITCH_SHADES[st.id]||"#e8e0d8",border:`1px solid ${C.border}`,display:"flex",alignItems:"center",justifyContent:"center",fontSize:11,color:STITCH_TEXT[st.id]||"#333",fontWeight:"bold"}}>{s.symbol}</div>
+                        <div style={{width:20,height:20,borderRadius:3,background:st.shade||STITCH_SHADES[st.id]||"#e8e0d8",border:`1px solid ${C.border}`,display:"flex",alignItems:"center",justifyContent:"center",fontSize:11,color:STITCH_TEXT[st.id]||"#333",fontWeight:"bold"}}><StitchSymbol symbol={s.symbol}/></div>
                         <span style={{fontSize:11,color:C.muted}}>{s.abbr} — {s.label}</span>
                         {st.group==="custom"&&<button onClick={()=>setCustomStitches(p=>p.filter(x=>x.id!==st.id))} style={{background:"none",border:"none",cursor:"pointer",color:C.muted,fontSize:10,padding:0}}>✕</button>}
                       </div>
@@ -1880,7 +1918,7 @@ export default function KnittingApp() {
                               onDoubleClick={()=>{if(st.id!=="mistake")openModal("editStitch",{id:st.id,label:s.label,abbr:s.abbr,currentSymbol:s.symbol,currentDesc:s.desc||""});}}
                               title={`${s.label} (${s.abbr})${s.desc?` — ${s.desc}`:""}\nDouble-click to edit`}
                               style={{width:20,height:20,borderRadius:3,background:bg,border:isActive?`2px solid ${C.text}`:`1px solid ${C.border}`,cursor:"pointer",fontSize:9,color:tc,fontWeight:"bold",boxShadow:isActive?"0 2px 6px rgba(0,0,0,0.15)":"none",display:"flex",alignItems:"center",justifyContent:"center",flexShrink:0,position:"relative"}}>
-                              {s.symbol||<span style={{fontSize:6,color:"#bbb"}}>–</span>}
+                              {s.symbol?<StitchSymbol symbol={s.symbol}/>:<span style={{fontSize:6,color:"#bbb"}}>–</span>}
                               {stitchOverrides[st.id]&&<span style={{position:"absolute",top:1,right:1,fontSize:5,color:C.accent}}>✎</span>}
                             </button>
                           );
@@ -1964,8 +2002,7 @@ export default function KnittingApp() {
 
             <PiecesPanel theme={C} btnSecondary={btnSecondary} pieces={pieces} activePiece={activePiece} rows={gridRows}
               cols={grid[currentRow]?.length??gridCols} block={repeatBlock} displayRow={gridRows-currentRow}
-              instruction={rowInstruction(grid[currentRow]||[],gridRows-currentRow,repeatBlock,blockTimes(repeatBlock,activePiece),
-                id=>id.startsWith("custom_")?getStitch(id).abbr:id)}
+              instruction={instruction}
               onSelect={id=>updateActiveSection({activePieceId:id,currentCol:null})} onSetup={()=>openModal("pieceSetup")}/>
 
             {/* ── Grid ── */}
@@ -2138,7 +2175,7 @@ export default function KnittingApp() {
                                   position:"relative",boxSizing:"border-box",
                                   opacity:done&&activePiece?0.45:1,
                                 }}>
-                                {mistake?"!":s.symbol}
+                                {mistake?"!":<StitchSymbol symbol={s.symbol}/>}
                                 {isMarked&&(
                                   <div style={{position:"absolute",top:-7,right:-5,zIndex:10,pointerEvents:"none",display:"flex",flexDirection:"column",alignItems:"center"}}>
                                     <div style={{width:7,height:7,borderRadius:"50%",background:"#e04040",border:"1.5px solid #a00000",boxShadow:"0 1px 3px rgba(0,0,0,0.4)"}}/>
@@ -2164,7 +2201,7 @@ export default function KnittingApp() {
                       </div>
                       {Array.from({length:gridCols},(_,ci)=>{
                         const isTenCol=(ci+1)%10===0,isFiveCol=(ci+1)%5===0&&!isTenCol;
-                        return <div key={ci} style={{width:cellSize,height:cellSize,flexShrink:0,background:STITCH_SHADES["co"],border:`0.5px solid rgba(100,80,60,0.3)`,borderLeft:ci===0?`2px solid ${C.accent}`:`0.5px solid rgba(100,80,60,0.3)`,borderRight:isTenCol?`2.5px solid ${C.accent}`:isFiveCol?`1.5px solid ${accentRgba(0.35)}`:`0.5px solid rgba(100,80,60,0.3)`,display:"flex",alignItems:"center",justifyContent:"center",fontSize:Math.max(8,cellSize*0.44),color:STITCH_TEXT["co"],fontWeight:"bold",cursor:"default"}}>{getStitch("co").symbol}</div>;
+                        return <div key={ci} style={{width:cellSize,height:cellSize,flexShrink:0,background:STITCH_SHADES["co"],border:`0.5px solid rgba(100,80,60,0.3)`,borderLeft:ci===0?`2px solid ${C.accent}`:`0.5px solid rgba(100,80,60,0.3)`,borderRight:isTenCol?`2.5px solid ${C.accent}`:isFiveCol?`1.5px solid ${accentRgba(0.35)}`:`0.5px solid rgba(100,80,60,0.3)`,display:"flex",alignItems:"center",justifyContent:"center",fontSize:Math.max(8,cellSize*0.44),color:STITCH_TEXT["co"],fontWeight:"bold",cursor:"default"}}><StitchSymbol symbol={getStitch("co").symbol}/></div>;
                       })}
                     </div>
                     <ColRuler mt={2}/>

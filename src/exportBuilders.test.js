@@ -1,3 +1,6 @@
+import { makeSection } from "./utils.js";
+import { glyphSvg } from "./glyphs.js";
+import { BUILTIN_STITCHES } from "./constants.js";
 import { describe, it, expect } from "vitest";
 import { buildKnittingHTML, buildSpinningHTML } from "./exportBuilders.js";
 import { createGrid } from "./utils.js";
@@ -144,5 +147,18 @@ describe("HTML escaping in exports", () => {
     expect(html).toContain("Batt &lt;1&gt;");
     expect(html).toContain("a &lt; b");
     expect(html).toContain("Sea &amp; Sky");
+  });
+});
+
+describe("drawn symbols", () => {
+  it("has a drawing for each decrease and uses it in the exported page", () => {
+    const decreases = BUILTIN_STITCHES.filter((s) => s.group === "decrease");
+    expect(decreases.map((s) => s.id)).toEqual(["k2tog", "ssk", "s2kp"]);
+    decreases.forEach((s) => expect(glyphSvg(s.symbol, 16, "#000")).toContain("<path"));
+    expect(glyphSvg("O", 16, "#000")).toBe("");
+    const section = makeSection("Lace", 1, 3);
+    decreases.forEach((s, i) => { section.grid[0][i].stitch = s.id; });
+    const html = buildKnittingHTML({ name: "P", sections: [section] }, section, BUILTIN_STITCHES, "");
+    expect(html.match(/<path/g)).toHaveLength(6); // chart + key
   });
 });

@@ -1,3 +1,4 @@
+import { glyphSvg } from "./glyphs.js";
 import { STITCH_SHADES, STITCH_TEXT } from "./constants.js";
 import { contrastText, escapeHtml as esc } from "./utils.js";
 
@@ -22,14 +23,14 @@ export function buildKnittingHTML(project,section,stitchesList,cpLine){
       const bg=cell.stitch==="mistake"?"#fdecea":yarn?yarn.color:(STITCH_SHADES[cell.stitch]||"#e8e0d8");
       const tc=cell.stitch==="mistake"?"#c0504a":yarn?contrastText(yarn.color):(STITCH_TEXT[cell.stitch]||"#3a2a1a");
       const brd=isCur?"1px solid #b8834a":done?"1px solid #8ab88a":"1px solid #c8beb4";
-      tbl+=`<td style="background-color:${bg};width:20px;height:20px;min-width:20px;min-height:20px;border:${brd};text-align:center;font-size:11px;color:${tc};font-weight:bold">${esc(s.symbol)}</td>`;
+      tbl+=`<td style="background-color:${bg};width:20px;height:20px;min-width:20px;min-height:20px;border:${brd};text-align:center;font-size:11px;color:${tc};font-weight:bold">${glyphSvg(s.symbol,16,tc)||esc(s.symbol)}</td>`;
     });
     tbl+=`<td style="padding-left:3px;font-size:9px;font-family:sans-serif;color:${done?"#6a9a6a":"transparent"}">✓</td></tr>`;
   });
   tbl+=`</table>`;
   const keyItems=stitchesList.filter(s=>usedIds.has(s.id)&&s.id!=="empty").map(st=>{
     const bg=st.shade||STITCH_SHADES[st.id]||"#e8e0d8";const tc=STITCH_TEXT[st.id]||"#333";
-    return `<div style="display:flex;align-items:center;gap:5px;font-size:11px;font-family:sans-serif"><div style="width:18px;height:18px;background:${bg};border:1px solid #c8beb4;display:flex;align-items:center;justify-content:center;font-size:10px;color:${tc};font-weight:bold">${esc((sm[st.id]||st).symbol)}</div>${esc((sm[st.id]||st).abbr)} — ${esc((sm[st.id]||st).label)}</div>`;
+    return `<div style="display:flex;align-items:center;gap:5px;font-size:11px;font-family:sans-serif"><div style="width:18px;height:18px;background:${bg};border:1px solid #c8beb4;display:flex;align-items:center;justify-content:center;font-size:10px;color:${tc};font-weight:bold">${glyphSvg((sm[st.id]||st).symbol,14,tc)||esc((sm[st.id]||st).symbol)}</div>${esc((sm[st.id]||st).abbr)} — ${esc((sm[st.id]||st).label)}</div>`;
   }).join("");
   const yarnItems=(project.yarnPalette||[]).map(y=>`<div style="display:flex;align-items:center;gap:5px;font-size:11px;font-family:sans-serif"><div style="width:14px;height:14px;border-radius:50%;background:${y.color};border:1px solid #c8beb4"></div>${esc(y.name)}</div>`).join("");
   const notesHTML=project.notes?`<div style="margin-top:16px"><div style="font-size:11px;color:#9a8a7a;letter-spacing:1px;text-transform:uppercase;margin-bottom:8px;border-bottom:1px solid #d4c5b0;padding-bottom:6px">Notes</div><div style="font-size:13px;white-space:pre-wrap">${esc(project.notes)}</div></div>`:"";

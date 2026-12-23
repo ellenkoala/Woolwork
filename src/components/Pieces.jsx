@@ -128,7 +128,7 @@ export function PieceSetupModal({theme:C,btnPrimary,btnSecondary,btnDanger,inp,l
       </div>
 
       <span style={lbl}>Pieces</span>
-      <div style={{display:"grid",gridTemplateColumns:"1fr 92px 92px auto",gap:6,alignItems:"center",fontSize:11,color:C.muted}}>
+      <div style={{display:"grid",gridTemplateColumns:"minmax(90px,1fr) 72px 72px auto",gap:6,alignItems:"center",fontSize:11,color:C.muted}}>
         <span>Name</span><span>Repeats done</span><span>Times across</span><span/>
         {list.map((x,i)=>[
           <input key={x.piece.id+"n"} aria-label="Piece name" value={x.name} onChange={e=>edit(i,{name:e.target.value})} placeholder="e.g. 1A Back, under arm" style={inp}/>,
