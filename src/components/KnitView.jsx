@@ -52,14 +52,14 @@ function MiniChart({theme:C,grid,currentRow,doneRows,block,piece,cellLook,onRow}
 export function KnitView({
   theme:C,btnPrimary,btnSecondary,inp,sections,activeSectionId,onSection,
   grid,currentRow,doneRows,block,pieces,activePiece,instruction,rowNote,cellLook,
-  onPiece,onSetup,onMemo,onRow,onDone,onTakeBack,canTakeBack,onDraw,
+  onPiece,onSetup,onMemo,onRow,onDone,onTakeBack,canTakeBack,onDraw,onBackup,lastSaved,
 }){
   const rows=grid.length,n=rows-currentRow;
   const times=blockTimes(block,activePiece);
   const memo=activePiece?.memos[currentRow];
   const tap={...btnSecondary,minHeight:44,fontSize:14,padding:"8px 14px",touchAction:"manipulation"};
   return(
-    <div style={{display:"flex",flexDirection:"column",gap:10,paddingBottom:84}}>
+    <div style={{display:"flex",flexDirection:"column",gap:10,paddingBottom:"calc(84px + env(safe-area-inset-bottom))"}}>
       <div style={{display:"flex",gap:8,alignItems:"center"}}>
         <select aria-label="Section" value={activeSectionId} onChange={e=>onSection(e.target.value)} style={{...inp,flex:1,minWidth:0,minHeight:44,fontWeight:"bold"}}>
           {sections.map(s=><option key={s.id} value={s.id}>{s.name}</option>)}
@@ -99,7 +99,11 @@ export function KnitView({
 
       <MiniChart theme={C} grid={grid} currentRow={currentRow} doneRows={doneRows} block={block} piece={activePiece} cellLook={cellLook} onRow={onRow}/>
 
-      <div style={{position:"fixed",left:0,right:0,bottom:0,zIndex:100,display:"flex",gap:10,padding:"10px 12px calc(10px + env(safe-area-inset-bottom))",background:C.bg,borderTop:`1px solid ${C.border}`}}>
+      <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",gap:8}}>
+        <span style={{fontSize:13,color:C.muted}}>{lastSaved?`✓ Saved on this device at ${lastSaved.toLocaleTimeString([],{hour:"numeric",minute:"2-digit"})}`:"Saves by itself on this device"}</span>
+        <button onClick={onBackup} style={{...tap,flexShrink:0}}>💾 Save a backup</button>
+      </div>
+      <div style={{position:"fixed",left:0,right:0,bottom:0,zIndex:100,display:"flex",gap:10,padding:"10px calc(12px + env(safe-area-inset-right)) calc(10px + env(safe-area-inset-bottom)) calc(12px + env(safe-area-inset-left))",background:C.bg,borderTop:`1px solid ${C.border}`}}>
         <button onClick={onTakeBack} disabled={!canTakeBack} style={{...tap,minHeight:56,flex:"0 0 34%",opacity:canTakeBack?1:0.4}}>↶ Take back</button>
         <button onClick={onDone} style={{...btnPrimary,minHeight:56,flex:1,fontSize:19,borderRadius:10,touchAction:"manipulation"}}>✓ Row {n} done</button>
       </div>

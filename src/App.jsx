@@ -19,6 +19,7 @@ import { ResetPasswordScreen } from "./components/ResetPasswordScreen.jsx";
 import { useLibrary } from "./hooks/useLibrary.js";
 import { useSpinning } from "./hooks/useSpinning.js";
 import { usePatternImport } from "./hooks/usePatternImport.js";
+import { saveFile } from "./saveFile.js";
 import { GLYPHS } from "./glyphs.js";
 import { StitchSymbol } from "./components/StitchSymbol.jsx";
 import { KnitView } from "./components/KnitView.jsx";
@@ -768,13 +769,14 @@ export default function KnittingApp() {
     return "";
   };
 
+  const safeName=n=>n.replace(/[^a-z0-9]/gi,"_");
+  const backupProject=()=>saveFile(JSON.stringify(buildBackup("knitting",[activeProject],customStitches),null,2),`${safeName(activeProject.name)}_knitting.json`,"application/json");
   const runExport=()=>{
     const{exportContext}=modalData;const fmt=exportFormat;const cpLine=getAttributionLine();
-    const dl=(content,name,type)=>{const blob=new Blob([content],{type});const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download=name;a.click();};
-    const safeName=n=>n.replace(/[^a-z0-9]/gi,"_");
+    const dl=saveFile;
     if(exportContext==="knitting-project"){
       const sl=[...BUILTIN_STITCHES,...customStitches];
-      if(fmt==="json") dl(JSON.stringify(buildBackup("knitting",[activeProject],customStitches),null,2),`${safeName(activeProject.name)}_knitting.json`,"application/json");
+      if(fmt==="json") backupProject();
       else if(fmt==="html") dl(buildKnittingHTML(activeProject,activeSection,sl,cpLine),`${safeName(activeProject.name)}_pattern.html`,"text/html");
       else if(fmt==="image") exportPNG(activeProject,activeSection,cpLine);
     } else if(exportContext==="knitting-all"){
@@ -1682,7 +1684,7 @@ export default function KnittingApp() {
               :{bg:getCellBg(cell),color:getCellText(cell),symbol:getStitch(cell.stitch).symbol,blank:cell.stitch==="empty"&&!cell.yarn}}
             onPiece={id=>updateActiveSection({activePieceId:id,currentCol:null})} onSetup={()=>openModal("pieceSetup")}
             onMemo={()=>activePiece?openModal("rowMark",{pieceId:activePiece.id,ri:currentRow}):openModal("rowNote",{ri:currentRow,text:rowNotes[currentRow]||""})}
-            onRow={setCurrentRow} onDone={knitRowDone} onTakeBack={knitTakeBack} canTakeBack={canTakeBack} onDraw={()=>setEditMode(true)}/>
+            onRow={setCurrentRow} onDone={knitRowDone} onTakeBack={knitTakeBack} canTakeBack={canTakeBack} onDraw={()=>setEditMode(true)} onBackup={backupProject} lastSaved={lastSaved}/>
         )}
         {appMode==="knitting"&&view==="pattern"&&!phoneKnitting&&(
           <div>
