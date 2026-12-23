@@ -2,7 +2,7 @@ import { Modal } from "./Modal.jsx";
 import { contrastText, today, fiberDisplay } from "../utils.js";
 
 export function SpinningView({
-  theme, btnPrimary, btnSecondary, btnDanger, inp, lbl,
+  theme, importBackup, btnPrimary, btnSecondary, btnDanger, inp, lbl,
   modal, modalData, setModalData, openModal, closeModal,
   allSpinStatuses, allFiberTypes, allSpinTools,
   spinView, setSpinView,
@@ -110,6 +110,7 @@ export function SpinningView({
               <select value={spinFilterStatus} onChange={e=>setSpinFilterStatus(e.target.value)} style={{...inp,width:"auto",cursor:"pointer"}}>
                 <option value="All">All statuses</option>{allSpinStatuses.map(s=><option key={s}>{s}</option>)}
               </select>
+              <label style={{...btnSecondary,fontSize:11}}>⬆ Import backup<input type="file" accept=".json,application/json" aria-label="Import spinning backup" onChange={e=>importBackup(e,"spinning")} style={{display:"none"}}/></label>
               {spinProjects.length>0&&<button onClick={()=>openModal("export",{exportContext:"spinning-all"})} style={{...btnSecondary,fontSize:11}}>⬇ Export All</button>}
               <button onClick={()=>{setEditingSpinProject(null);openModal("newSpinProject",{spStatus:"Active",spTool:"Wheel",spPlies:2});}} style={btnPrimary}>+ New</button>
             </div>

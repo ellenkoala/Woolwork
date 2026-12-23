@@ -19,6 +19,7 @@ import { ResetPasswordScreen } from "./components/ResetPasswordScreen.jsx";
 import { useLibrary } from "./hooks/useLibrary.js";
 import { useSpinning } from "./hooks/useSpinning.js";
 import { usePatternImport } from "./hooks/usePatternImport.js";
+import { buildBackup, parseBackup, mergeImported, importSummary } from "./backup.js";
 import { PiecesPanel, PieceSetupModal, RowMarkModal, TallyCell } from "./components/Pieces.jsx";
 import { markRow, unmarkRow, setTally, rowsDoneThisRepeat, blockTimes, rowInstruction } from "./pieces.js";
 import { SpinningView } from "./components/SpinningView.jsx";
@@ -750,18 +751,33 @@ export default function KnittingApp() {
     const safeName=n=>n.replace(/[^a-z0-9]/gi,"_");
     if(exportContext==="knitting-project"){
       const sl=[...BUILTIN_STITCHES,...customStitches];
-      if(fmt==="json") dl(JSON.stringify(activeProject,null,2),`${safeName(activeProject.name)}_knitting.json`,"application/json");
+      if(fmt==="json") dl(JSON.stringify(buildBackup("knitting",[activeProject],customStitches),null,2),`${safeName(activeProject.name)}_knitting.json`,"application/json");
       else if(fmt==="html") dl(buildKnittingHTML(activeProject,activeSection,sl,cpLine),`${safeName(activeProject.name)}_pattern.html`,"text/html");
       else if(fmt==="image") exportPNG(activeProject,activeSection,cpLine);
     } else if(exportContext==="knitting-all"){
-      dl(JSON.stringify(projects,null,2),"woolwork_knitting_projects.json","application/json");
+      dl(JSON.stringify(buildBackup("knitting",projects,customStitches),null,2),"woolwork_knitting_projects.json","application/json");
     } else if(exportContext==="spinning-project"){
-      if(fmt==="json") dl(JSON.stringify(activeSpinProject,null,2),`${safeName(activeSpinProject.name)}_spinning.json`,"application/json");
+      if(fmt==="json") dl(JSON.stringify(buildBackup("spinning",[activeSpinProject]),null,2),`${safeName(activeSpinProject.name)}_spinning.json`,"application/json");
       else if(fmt==="html") dl(buildSpinningHTML(activeSpinProject,cpLine),`${safeName(activeSpinProject.name)}_spinning.html`,"text/html");
     } else if(exportContext==="spinning-all"){
-      dl(JSON.stringify(spinProjects,null,2),"woolwork_spinning_projects.json","application/json");
+      dl(JSON.stringify(buildBackup("spinning",spinProjects),null,2),"woolwork_spinning_projects.json","application/json");
     }
     closeModal();
+  };
+
+  // Reads a backup file and adds its projects to the ones already here
+  const importBackup=async(e,kind)=>{
+    const input=e.target,file=input.files?.[0];
+    if(!file)return;
+    try{
+      const {projects:incoming,customStitches:stitches,unreadable}=parseBackup(await file.text(),kind);
+      const knitting=kind==="knitting";
+      const result=mergeImported(knitting?projects:spinProjects,incoming,kind);
+      if(result.added.length)(knitting?setProjects:setSpinProjects)(result.projects);
+      setCustomStitches(prev=>[...prev,...stitches.filter(s=>!prev.some(x=>x.id===s.id))]);
+      alert(importSummary(result,unreadable));
+    }catch(err){alert(err.message);}
+    finally{input.value="";} // so the same file can be chosen again
   };
 
   const addRepeat=()=>{const{rStart,rEnd,cStart,cEnd,label}=modalData;if(rStart==null)return;setRepeatMarkers(prev=>[...prev,{id:newId(),rStart:+rStart,rEnd:+rEnd,cStart:+cStart,cEnd:+cEnd,label:label||"Repeat"}]);closeModal();};
@@ -2200,6 +2216,7 @@ export default function KnittingApp() {
                 <input placeholder="🔍 Search…" value={projectSearch} onChange={e=>setProjectSearch(e.target.value)} style={{...inp,width:160,cursor:"text"}}/>
                 <select value={projectFilterStatus} onChange={e=>setProjectFilterStatus(e.target.value)} style={{...inp,width:"auto",cursor:"pointer"}}><option value="All">All statuses</option>{allProjectStatuses.map(s=><option key={s}>{s}</option>)}</select>
                 <select value={projectFilterType}   onChange={e=>setProjectFilterType(e.target.value)}   style={{...inp,width:"auto",cursor:"pointer"}}><option value="All">All types</option>{allProjectTypes.map(t=><option key={t}>{t}</option>)}</select>
+                <label style={{...btnSecondary,fontSize:11}}>⬆ Import backup<input type="file" accept=".json,application/json" aria-label="Import knitting backup" onChange={e=>importBackup(e,"knitting")} style={{display:"none"}}/></label>
                 {projects.length>0&&<button onClick={()=>openModal("export",{exportContext:"knitting-all"})} style={{...btnSecondary,fontSize:11}}>⬇ Export All</button>}
                 <button onClick={()=>{setEditingProject(null);openModal("newProject",{pStatus:"Active",pType:"Accessory"});}} style={btnPrimary}>+ New</button>
               </div>
@@ -2313,7 +2330,7 @@ export default function KnittingApp() {
 
         {/* ═══ SPINNING ════════════════════════════════════════════════ */}
         {appMode==="spinning"&&(
-          <SpinningView theme={C} btnPrimary={btnPrimary} btnSecondary={btnSecondary} btnDanger={btnDanger}
+          <SpinningView theme={C} importBackup={importBackup} btnPrimary={btnPrimary} btnSecondary={btnSecondary} btnDanger={btnDanger}
             inp={inp} lbl={lbl} modal={modal} modalData={modalData} setModalData={setModalData}
             openModal={openModal} closeModal={closeModal}
             allSpinStatuses={allSpinStatuses} allFiberTypes={allFiberTypes} allSpinTools={allSpinTools}
